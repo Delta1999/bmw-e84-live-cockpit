@@ -1,0 +1,376 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>BMW E84 / E90 Digital Dashboard & CAN Parameterizer</title>
+    <link rel="stylesheet" href="css/style.css">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Outfit:wght@300;400;600;700;900&family=Rajdhani:wght@500;600;700&family=Share+Tech+Mono&display=swap" rel="stylesheet">
+</head>
+<body class="theme-id7">
+    <div class="dashboard-wrapper">
+        
+        <!-- Top Status Bar -->
+        <header class="top-bar">
+            <div class="brand-section">
+                <div class="bmw-roundel">
+                    <div class="roundel-inner">
+                        <div class="q1"></div><div class="q2"></div>
+                        <div class="q3"></div><div class="q4"></div>
+                    </div>
+                </div>
+                <div class="brand-titles">
+                    <span class="brand-name">BMW LIVE COCKPIT PRO</span>
+                    <span class="vehicle-model" id="activeModelTag">BMW X1 (E84) · MCU JLY 1302</span>
+                </div>
+            </div>
+
+            <!-- Warning Telltales Bar -->
+            <div class="telltales-bar">
+                <div class="indicator turn-left" id="indLeft" title="Intermitente Izquierdo">◄</div>
+                <div class="indicator light-pos" id="indPosLight" title="Luces Posición">🟢</div>
+                <div class="indicator light-low" id="indLowBeam" title="Luz de Cruce">💡</div>
+                <div class="indicator light-high" id="indHighBeam" title="Luz de Carretera">🟦</div>
+                <div class="indicator warning-engine" id="indEngineCheck" title="Avería Motor (MIL)">⚠️</div>
+                <div class="indicator warning-abs" id="indABS" title="ABS">ABS</div>
+                <div class="indicator warning-dtc" id="indDTC" title="Control Tracción DTC">DTC</div>
+                <div class="indicator warning-brake" id="indBrake" title="Freno de Mano">PARK</div>
+                <div class="indicator warning-seatbelt" id="indSeatbelt" title="Cinturón">👤</div>
+                <div class="indicator warning-tpms active" id="indTPMS" title="Presión Neumáticos (!)">(!)%</div>
+                <div class="indicator turn-right" id="indRight" title="Intermitente Derecho">►</div>
+            </div>
+
+            <!-- Time & Connection Widget -->
+            <div class="header-widgets">
+                <div class="mode-selector">
+                    <button class="mode-btn active" data-mode="id7">LiveCockpit ID7</button>
+                    <button class="mode-btn" data-mode="msport">M-Sport</button>
+                    <button class="mode-btn" data-mode="comfort">Comfort Ámbar</button>
+                    <button class="mode-btn" data-mode="sport">Sport Red</button>
+                    <button class="mode-btn" data-mode="ecopro">Eco Pro</button>
+                </div>
+
+                <div class="conn-badge status-disconnected" id="connBadge" onclick="toggleParamDrawer()">
+                    <span class="conn-dot"></span>
+                    <span class="conn-text" id="connText">CAN: SIMULADO</span>
+                </div>
+
+                <button class="param-toggle-btn" id="paramToggleBtn" onclick="toggleParamDrawer()" title="Parametrizador CAN Bus E84">
+                    ⚙️ CAN BUS E84
+                </button>
+
+                <div class="clock-display" id="clockDisplay">3:16</div>
+            </div>
+        </header>
+
+        <!-- Main Cluster Grid -->
+        <main class="cluster-container">
+            
+            <!-- Left Side: Chevron Speedometer -->
+            <div class="gauge-card left-gauge-card">
+                <div class="gauge-canvas-box">
+                    <canvas id="speedometerCanvas" width="460" height="460"></canvas>
+                    <div class="digital-center speed-readout">
+                        <div class="m-badge-mini"><span class="m-stripe b1"></span><span class="m-stripe b2"></span><span class="m-stripe r1"></span> ///M</div>
+                        <span class="digital-value" id="digitalSpeed">110</span>
+                        <span class="digital-unit" id="speedUnit">km/h</span>
+                    </div>
+                </div>
+                <div class="gauge-sub-info">
+                    <div class="sub-metric">
+                        <span class="sub-label">AUTONOMÍA</span>
+                        <span class="sub-val" id="fuelRangeReadout">--- km</span>
+                    </div>
+                    <div class="sub-metric fuel-metric">
+                        <span class="sub-label">COMBUSTIBLE</span>
+                        <div class="fuel-bar-track">
+                            <div class="fuel-bar-fill" id="fuelBarFill" style="width: 75%;"></div>
+                        </div>
+                        <span class="sub-val">⛽ 75%</span>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Center Display: 3D Car & TPMS Tire Pressure Monitor (Captura de pantalla ID7 Exact) -->
+            <div class="center-display-card">
+                <div class="center-nav-tabs">
+                    <button class="tab-btn active" onclick="switchCenterTab('tpms')">🚗 TPMS NEUMÁTICOS</button>
+                    <button class="tab-btn" onclick="switchCenterTab('vehicle')">🚘 VEHÍCULO</button>
+                    <button class="tab-btn" onclick="switchCenterTab('dyno')">📊 DYNO HP/TORK</button>
+                    <button class="tab-btn" onclick="switchCenterTab('trip')">🛣️ VIAJE</button>
+                </div>
+
+                <!-- Tab 0: TPMS Tire Pressure (Matching User Screenshot 100%) -->
+                <div class="tab-content active" id="tabTpms">
+                    <div class="tpms-title">Tire pressure (kPa)</div>
+                    <div class="tpms-view-box">
+                        <!-- 3D Perspective BMW Sedan -->
+                        <div class="tpms-car-render"></div>
+                        
+                        <!-- 4 Tire Pressure Callouts -->
+                        <div class="tpms-readout tpms-fl">
+                            <span class="tpms-val" id="tpmsFL">234</span>
+                            <span class="tpms-unit">NONE</span>
+                        </div>
+                        <div class="tpms-readout tpms-fr">
+                            <span class="tpms-val" id="tpmsFR">228</span>
+                            <span class="tpms-unit">NONE</span>
+                        </div>
+                        <div class="tpms-readout tpms-rl">
+                            <span class="tpms-val" id="tpmsRL">221</span>
+                            <span class="tpms-unit">NONE</span>
+                        </div>
+                        <div class="tpms-readout tpms-rr">
+                            <span class="tpms-val" id="tpmsRR">238</span>
+                            <span class="tpms-unit">NONE</span>
+                        </div>
+                    </div>
+
+                    <div class="tpms-bottom-bar">
+                        <span class="bar-item">⛽ -- l/100km</span>
+                        <span class="bar-item">🔋 100%</span>
+                    </div>
+                </div>
+
+                <!-- Tab 1: Vehicle & Status Graphic -->
+                <div class="tab-content" id="tabVehicle">
+                    <div class="car-diagram-box">
+                        <div class="car-silhouette" id="carSilhouette">
+                            <div class="door-indicator door-fl" id="doorFL">FL</div>
+                            <div class="door-indicator door-fr" id="doorFR">FR</div>
+                            <div class="door-indicator door-rl" id="doorRL">RL</div>
+                            <div class="door-indicator door-rr" id="doorRR">RR</div>
+                            <div class="door-indicator door-boot" id="doorBoot">TRUNK</div>
+                            <div class="door-indicator door-hood" id="doorHood">HOOD</div>
+                            <div class="car-graphic-body"></div>
+                        </div>
+                    </div>
+                    <div class="vehicle-quick-stats">
+                        <div class="stat-pill">
+                            <span class="stat-lbl">REFRIGERANTE</span>
+                            <span class="stat-num" id="coolantTempText">88 °C</span>
+                        </div>
+                        <div class="stat-pill">
+                            <span class="stat-lbl">ACEITE MOTOR</span>
+                            <span class="stat-num" id="oilTempText">95 °C</span>
+                        </div>
+                        <div class="stat-pill">
+                            <span class="stat-lbl">BATERÍA CAN</span>
+                            <span class="stat-num" id="batteryVoltText">14.2 V</span>
+                        </div>
+                    </div>
+                </div>
+
+                <!-- Tab 2: Dyno & Live Performance -->
+                <div class="tab-content" id="tabDyno">
+                    <div class="dyno-grid">
+                        <div class="dyno-meter">
+                            <span class="dyno-title">POTENCIA (CV)</span>
+                            <div class="dyno-arc-box">
+                                <canvas id="hpGaugeCanvas" width="180" height="180"></canvas>
+                                <span class="dyno-readout" id="dynoHP">177</span>
+                            </div>
+                        </div>
+                        <div class="dyno-meter">
+                            <span class="dyno-title">PAR MOTOR (Nm)</span>
+                            <div class="dyno-arc-box">
+                                <canvas id="tqGaugeCanvas" width="180" height="180"></canvas>
+                                <span class="dyno-readout" id="dynoTQ">380</span>
+                            </div>
+                        </div>
+                    </div>
+                    <div class="boost-bar-box">
+                        <span class="boost-lbl">TURBO BOOST (BAR)</span>
+                        <div class="boost-track">
+                            <div class="boost-fill" id="boostFill" style="width: 40%;"></div>
+                        </div>
+                        <span class="boost-val" id="boostText">1.25 BAR</span>
+                    </div>
+                </div>
+
+                <!-- Tab 3: Trip Computer -->
+                <div class="tab-content" id="tabTrip">
+                    <div class="trip-grid">
+                        <div class="trip-item">
+                            <span class="trip-lbl">TRIP A</span>
+                            <span class="trip-val" id="tripDist">52.1 km</span>
+                        </div>
+                        <div class="trip-item">
+                            <span class="trip-lbl">ODÓMETRO TOTAL</span>
+                            <span class="trip-val" id="odoTotal">770,175 km</span>
+                        </div>
+                    </div>
+                </div>
+
+            </div>
+
+            <!-- Right Side: Chevron Tachometer -->
+            <div class="gauge-card right-gauge-card">
+                <div class="gauge-canvas-box">
+                    <canvas id="tachometerCanvas" width="460" height="460"></canvas>
+                    <div class="digital-center gear-readout">
+                        <span class="digital-value" id="digitalRPM">4.2</span>
+                        <span class="digital-unit">x1000r/min</span>
+                        <div class="odo-sub-info">
+                            <span>ODO: <strong>770175 km</strong></span><br>
+                            <span>Trip A: <strong>52.1 km</strong></span>
+                        </div>
+                    </div>
+                </div>
+                <div class="gauge-sub-info">
+                    <div class="sub-metric">
+                        <span class="sub-label">MARCHA</span>
+                        <span class="gear-badge-small" id="gearBadge">D1</span>
+                    </div>
+                    <div class="sub-metric temp-metric">
+                        <span class="sub-label">TEMP ACEITE</span>
+                        <div class="temp-bar-track">
+                            <div class="temp-bar-fill" id="oilTempFill" style="width: 50%;"></div>
+                        </div>
+                        <span class="sub-val" id="oilTempReadout">95 °C</span>
+                    </div>
+                </div>
+            </div>
+
+        </main>
+
+        <!-- Bottom Status Bar -->
+        <footer class="bottom-bar">
+            <div class="outside-temp">
+                <span class="temp-icon">🌡️</span>
+                <span id="outsideTemp">24.5 °C</span>
+            </div>
+            <div class="shift-light-bar" id="shiftLightBar">
+                <div class="led led-green"></div><div class="led led-green"></div>
+                <div class="led led-yellow"></div><div class="led led-yellow"></div>
+                <div class="led led-red"></div><div class="led led-red"></div>
+                <div class="led led-blue"></div><div class="led led-blue"></div>
+            </div>
+            <div class="total-odo">
+                <span>ODO:</span> <strong id="odoBottom">770175 km</strong>
+            </div>
+        </footer>
+
+        <!-- Sliding CAN Bus Parameterizer & Diagnostics Drawer -->
+        <aside class="param-drawer" id="paramDrawer">
+            <div class="drawer-header">
+                <h3>⚙️ CAN BUS E84 / JLY MCU PARAMETRIZADOR</h3>
+                <button class="drawer-close-btn" onclick="toggleParamDrawer()">✕</button>
+            </div>
+            <div class="drawer-content">
+
+                <!-- Connection Setup -->
+                <div class="param-group">
+                    <h4 class="group-title">🔌 CONEXIÓN CAN BUS / SERIE RADIO ANDROID</h4>
+                    <div class="input-row">
+                        <label>Origen Datos:</label>
+                        <select id="connSourceSelect" onchange="onConnSourceChange()">
+                            <option value="sim">Simulador Interno (Demo)</option>
+                            <option value="webserial">WebSerial (USB K+DCAN / Serial MCU Radio)</option>
+                            <option value="websocket">Puente WebSocket OBD (ws://localhost:8765)</option>
+                            <option value="elm">ELM327 / OBD2 Bluetooth/WiFi</option>
+                        </select>
+                    </div>
+                    <div class="input-row" id="baudRateRow">
+                        <label>Baudrate MCU:</label>
+                        <select id="baudRateSelect">
+                            <option value="115200">115200 baud (JLY MCU 1302)</option>
+                            <option value="38400">38400 baud</option>
+                            <option value="500000">500 Kbps High Speed CAN</option>
+                        </select>
+                    </div>
+                    <div class="btn-grid">
+                        <button class="action-btn primary-btn" onclick="connectCANSource()">⚡ CONECTAR AL CAN BUS</button>
+                        <button class="action-btn danger-btn" onclick="disconnectCANSource()">🔴 DESCONECTAR</button>
+                    </div>
+                </div>
+
+                <!-- Model & Protocol Configuration -->
+                <div class="param-group">
+                    <h4 class="group-title">🏎️ PARAMETRIZACIÓN PROTOCOLO MCU (`JLY_CAN`)</h4>
+                    <p class="group-desc">Comandos del binario MCU `jly_can_1302_1311_1312` para tu radio:</p>
+                    <div class="mcu-cmd-grid">
+                        <button class="cmd-btn active-cmd" onclick="sendMCUCommand('SET@E84_X1')">📌 SET@E84_X1 (BMW X1)</button>
+                        <button class="cmd-btn" onclick="sendMCUCommand('SET@E90_260')">SET@E90_260 (Serie 3)</button>
+                        <button class="cmd-btn" onclick="sendMCUCommand('SET@E90_280')">SET@E90_280 (M3/High Speed)</button>
+                        <button class="cmd-btn" onclick="sendMCUCommand('SET@E60_5_IO')">SET@E60_5_IO</button>
+                        <button class="cmd-btn" onclick="sendMCUCommand('SET@Z4_280')">SET@Z4_280</button>
+                        <button class="cmd-btn" onclick="sendMCUCommand('SET@R56_MINI')">SET@R56_MINI</button>
+                    </div>
+                    <div class="btn-grid margin-top">
+                        <button class="action-btn warning-btn" onclick="sendMCUCommand('Fault reset')">🛠️ FAULT RESET (Reset Fallos)</button>
+                        <button class="action-btn" onclick="sendMCUCommand('GetCIDInfo')">ℹ️ GET CID INFO</button>
+                    </div>
+                </div>
+
+                <!-- Simulation Controls Suite -->
+                <div class="param-group">
+                    <h4 class="group-title">🎮 SIMULADOR DE SEÑALES CAN (TEST EN VIVO)</h4>
+                    <div class="slider-control">
+                        <label>Velocidad: <span id="simSpeedVal">110</span> km/h</label>
+                        <input type="range" id="simSpeed" min="0" max="330" value="110" oninput="updateSimData()">
+                    </div>
+                    <div class="slider-control">
+                        <label>Revoluciones Motor: <span id="simRPMVal">4200</span> RPM</label>
+                        <input type="range" id="simRPM" min="0" max="8000" value="4200" oninput="updateSimData()">
+                    </div>
+                    <div class="slider-control">
+                        <label>Temperatura Aceite: <span id="simOilVal">95</span> °C</label>
+                        <input type="range" id="simOil" min="50" max="150" value="95" oninput="updateSimData()">
+                    </div>
+                    <div class="slider-control">
+                        <label>Nivel Combustible: <span id="simFuelVal">75</span> %</label>
+                        <input type="range" id="simFuel" min="0" max="100" value="75" oninput="updateSimData()">
+                    </div>
+
+                    <div class="input-row margin-top">
+                        <label>Marcha Transmisión:</label>
+                        <select id="simGear" onchange="updateSimData()">
+                            <option value="D1" selected>D1 (Automatic 1ª)</option>
+                            <option value="D2">D2 (Automatic 2ª)</option>
+                            <option value="D3">D3 (Automatic 3ª)</option>
+                            <option value="P">P (Park)</option>
+                            <option value="R">R (Reverse)</option>
+                            <option value="N">N (Neutral)</option>
+                            <option value="S">S (Sport Mode)</option>
+                        </select>
+                    </div>
+
+                    <!-- Toggles for Doors & Lights -->
+                    <div class="toggle-grid margin-top">
+                        <button class="toggle-btn" id="tglTurnL" onclick="toggleSimState('indLeft')">⬅️ Intermit. Izq</button>
+                        <button class="toggle-btn" id="tglTurnR" onclick="toggleSimState('indRight')">➡️ Intermit. Der</button>
+                        <button class="toggle-btn" id="tglHighBeam" onclick="toggleSimState('indHighBeam')">🟦 Luz Larga</button>
+                        <button class="toggle-btn" id="tglDoorFL" onclick="toggleSimState('doorFL')">🚪 Puerta Izq</button>
+                        <button class="toggle-btn" id="tglDoorTrunk" onclick="toggleSimState('doorBoot')">🚗 Maletero</button>
+                        <button class="toggle-btn" id="tglEngineCheck" onclick="toggleSimState('indEngineCheck')">⚠️ Avería Motor</button>
+                    </div>
+                </div>
+
+                <!-- Live CAN Frame Hex Console Log -->
+                <div class="param-group">
+                    <h4 class="group-title">📟 TRAFICO DE TRAMAS CAN BUS EN TIEMPO REAL</h4>
+                    <div class="can-log-box" id="canLogBox">
+                        <div class="log-line sys">[SYSTEM] Inicializando decodificador JLY CAN 1302 E84...</div>
+                        <div class="log-line rx">[RX 0x1C4] 08 34 2E 00 12 00 00 00 -> Speed: 110 km/h</div>
+                        <div class="log-line rx">[RX 0x1A0] 0A F0 11 0B 00 00 00 00 -> RPM: 4200</div>
+                        <div class="log-line tx">[TX CMD] SET@E84_X1 -> OK ACK</div>
+                    </div>
+                    <div class="btn-grid margin-top">
+                        <button class="action-btn" onclick="clearCANLog()">🧹 Limpiar Log</button>
+                    </div>
+                </div>
+
+            </div>
+        </aside>
+
+    </div>
+
+    <!-- Application JavaScript Bundles -->
+    <script src="js/gauges.js"></script>
+    <script src="js/can_bus.js"></script>
+    <script src="js/app.js"></script>
+</body>
+</html>

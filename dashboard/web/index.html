@@ -1,0 +1,1214 @@
+<!doctype html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dash BMW M2 prototipo</title>
+<style>
+/* Fuente original (Eurostile Extended Black) no incluida por licencia: opcionalmente colócala junto a index.html y descomenta.
+@font-face { font-family: EuroBlack; src: url("EurostileExtendedBlack.ttf"); } */
+:root {
+  --bg: #000; --fg: #e8e8ea; --mut: #7a7a80; --panel: #101113; --line: #2a2b2e;
+  --green: #35d36b; --blue: #3b8bff; --red: #ff3030; --amber: #ffb020;
+  --font: EuroBlack, "Arial Black", Arial, sans-serif;
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--fg); overflow: hidden;
+  font-family: system-ui, sans-serif; }
+body { display: flex; flex-direction: column; }
+#wrap { flex: 1; position: relative; min-height: 0; }
+#stage { position: absolute; left: 0; top: 0; width: 1280px; height: 720px; background: #000;
+  transform-origin: 0 0; overflow: hidden; font-family: var(--font); transition: transform .25s ease; }
+#stage canvas { position: absolute; width: 450px; height: 450px; }
+#cSpeed { left: 150px; top: 155px; }
+#cRpm   { left: 688px; top: 155px; }
+
+/* testigos */
+#lamps { position: absolute; left: 490px; top: 30px; width: 300px; display: flex;
+  justify-content: space-between; align-items: center; }
+.lamp { width: 36px; height: 36px; opacity: .16; transition: opacity .05s; }
+.lamp svg { width: 100%; height: 100%; fill: none; stroke: currentColor; stroke-width: 2.6;
+  stroke-linecap: round; stroke-linejoin: round; }
+.lamp.arrow svg { fill: currentColor; stroke: none; }
+.lamp.r svg { transform: scaleX(-1); }
+.lamp.on { opacity: 1; }
+.lamp.green { color: var(--green); } .lamp.blue { color: var(--blue); }
+.lamp.red { color: var(--red); }     .lamp.amber { color: var(--amber); }
+
+/* marcha: recuadro en el sector inferior del cuentarrevoluciones (M2: 887,510) */
+#gear { position: absolute; left: 847px; top: 497px; width: 132px; height: 68px;
+  border: 2px solid #d8d8dc; border-radius: 4px; background: #000;
+  display: flex; align-items: baseline; justify-content: center; padding-top: 6px; }
+#gearSel { font-size: 52px; line-height: 1; }
+#gearNum { font-size: 36px; color: var(--mut); margin-left: 8px; }   /* sin gap: el WebView 66 lo ignora en flex */
+
+/* textos inferiores */
+.txt { position: absolute; color: var(--fg); }
+#outTemp { left: 544px; top: 520px; width: 200px; text-align: center; font-size: 24px; }
+#odo { left: 490px; top: 622px; width: 300px; text-align: center; font-size: 24px; }
+#outTemp small, #clock small, #odo small, #oilT small { display: block; font-size: 11px; color: var(--mut); letter-spacing: 2px; }
+#oilT { left: 577px; top: 452px; width: 126px; text-align: center; font-size: 20px; }
+#oilT.bad #oilTV { color: var(--red); }
+#clock { left: 1032px; top: 622px; width: 180px; text-align: right; font-size: 30px; }
+
+/* tarjeta central: con aviso, navegación o modo S los relojes se encogen a los lados (solo en pantalla normal) */
+#cSpeed, #cRpm { transition: left .5s, top .5s, transform .5s; }
+.card #cSpeed { left: 20px; top: 135px; transform: scale(.8); }
+.card #cRpm { left: 810px; top: 135px; transform: scale(.8); }
+.card #gear { left: 574px; top: 566px; }
+body:not(.ancho).card #outTemp, body:not(.ancho).card #odo, body:not(.ancho).card #oilT { opacity: 0; }
+#gear { transition: left .5s, top .5s; } .txt { transition: opacity .3s; }
+body.notr #stage, body.notr #cSpeed, body.notr #cRpm, body.notr #gear { transition: none !important; }
+/* pantalla ancha (sin dock, o 1640 con él): escenario de --W px, relojes de --g × 450 px pegados a los bordes y el resto en la columna central (--mx) */
+.ancho #cSpeed, .ancho #cRpm { top: 135px; transform: scale(var(--g)); }
+.ancho #cSpeed { left: calc(var(--sx) - 225px); } .ancho #cRpm { left: calc(var(--rx) - 225px); }
+.ancho #gear { left: calc(var(--rx) - 66px); top: calc(326px + var(--g) * 151px); transform: scale(var(--g)); }
+.ancho #lamps { left: calc(var(--mx) - 150px); top: 22px; }
+.ancho #outTemp { left: calc(var(--mx) - 100px); top: 530px; } .ancho #odo { left: calc(var(--mx) - 150px); top: 628px; } .ancho #oilT { left: calc(var(--mx) - 63px); top: 462px; }
+.ancho #clock { left: calc(var(--W) - 204px); top: 16px; }
+.ancho #hub { left: calc(var(--mx) - 200px); }
+/* tarjeta central: páginas que se deslizan en vertical (aviso, navegación, modo S, viaje); un toque pasa a la siguiente */
+#hub { position: absolute; left: 440px; top: 130px; width: 400px; height: 320px; border: 1px solid #2a2b2f; border-radius: 18px;
+  display: none; overflow: hidden; background-color: #0b0c0e;
+  background-image: linear-gradient(rgba(255,255,255,.035) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.035) 1px, transparent 1px);
+  background-size: 40px 40px; }
+.card #hub, .ancho #hub { display: block; }
+#hub.rg { border-color: var(--amber); animation: rgpulse 1.4s ease-in-out infinite; }
+@keyframes rgpulse { 50% { border-color: #5c4010; } }
+.pg { position: absolute; left: 0; top: 0; width: 100%; height: 100%; padding: 20px 28px 20px 26px; display: flex; flex-direction: column;
+  justify-content: space-between; visibility: hidden; transform: translateY(100%); }
+.pg.cur, .pg.prev { visibility: visible; transition: transform .45s ease; }
+.pg.cur { transform: none; } .pg.prev { transform: translateY(-100%); }
+#hubDots { position: absolute; right: 8px; top: 50%; transform: translateY(-50%); }
+#hubDots i { display: block; width: 6px; height: 6px; border-radius: 3px; margin: 7px 0; background: #3a3b40; }
+#hubDots i.on { background: var(--fg); }
+#pgSport { padding: 0; } #pgSport canvas { width: 100%; height: 100%; }
+body.noche { --fg: #ff9a2a; --mut: #a86a1c; }                        /* ámbar de los cuadros BMW de noche */
+body.noche #gear { border-color: #b86a14; } body.noche #hub { border-color: #3a2610; } body.noche #music { border-color: #3a2610; }
+body.noche #hub.rg { border-color: var(--amber); }
+.tGrid em { font-style: normal; font-size: 13px; color: var(--mut); margin-left: 5px; }
+#pgNav .nTop { display: flex; align-items: center; }
+#nIc { width: 96px; height: 96px; flex: none; display: grid; place-items: center; margin-right: 18px; }
+#nIc img { width: 100%; height: 100%; object-fit: contain; }
+#nIc svg { width: 80px; height: 80px; fill: var(--fg); }
+#nDist { font-size: 40px; line-height: 1.1; } #nStreet { font-size: 20px; color: var(--fg); opacity: .8; margin-top: 8px; line-height: 1.25; }
+#nSub { font-size: 17px; color: var(--mut); letter-spacing: 1px; border-top: 1px solid #2a2b2f; padding-top: 12px; }
+/* aviso */
+.aHead { display: flex; justify-content: space-between; font-size: 12px; letter-spacing: 3px; color: var(--mut); }
+.aMain { flex: 1; display: flex; flex-direction: column; justify-content: center; }
+.aH { font-size: 29px; line-height: 1.15; } .aS { font-size: 17px; margin-top: 10px; line-height: 1.3; }
+.aD { font-size: 14px; color: var(--fg); opacity: .75; margin-top: 12px; line-height: 1.35; }
+.aMain.rg .aH, .aMain.rg .aS { color: var(--amber); } .aMain.wn .aH { color: var(--red); }
+.aRows { border-top: 1px solid #2a2b2f; }
+.aRow { display: flex; justify-content: space-between; font-size: 15px; padding: 7px 0; border-bottom: 1px solid #17181a; } .aRow b { font-weight: normal; color: var(--red); }
+/* viaje */
+.tHead { font-size: 12px; letter-spacing: 3px; color: var(--mut); }
+.tGrid { display: grid; grid-template-columns: 1fr 1fr; grid-gap: 22px 12px; }
+.tGrid small { display: block; font-size: 11px; letter-spacing: 2px; color: var(--mut); margin-bottom: 5px; }
+.tGrid span { font-size: 24px; white-space: nowrap; }
+/* mantenimiento */
+.mRow { display: flex; justify-content: space-between; align-items: baseline; font-size: 17px; padding: 9px 0; border-bottom: 1px solid #17181a; }
+.mRow b { font-weight: normal; font-variant-numeric: tabular-nums; } .mRow.bad b { color: var(--red); } .mRow.nd b { color: var(--mut); }
+#maintList .mRow { font-size: 20px; align-items: center; } #maintList .mRow small { display: block; font-size: 13px; color: var(--mut); }
+#maintList button { margin-left: 18px; height: 46px; padding: 0 18px; border: 1px solid #2a2b2f; border-radius: 10px; background: #1b1c1f; color: var(--fg); font: inherit; font-size: 15px; letter-spacing: 1px; }
+/* pastilla de música: arriba en modo normal, bajo la tarjeta con ella */
+#music { position: absolute; left: 440px; top: 96px; width: 400px; height: 52px; display: none; align-items: center; gap: 10px;
+  border: 1px solid #2a2b2f; border-radius: 26px; padding: 0 8px 0 6px; background: #0b0c0e; }
+#music.on { display: flex; }
+.card #music { top: 490px; }
+.ancho #music { left: calc(var(--mx) - 200px); top: 68px; }
+#music img { width: 40px; height: 40px; border-radius: 20px; object-fit: cover; flex: none; background: #26272b; }
+#music .mt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+#music .mt b, #music .mt span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: normal; }
+#music .mt b { font-size: 14px; } #music .mt span { font-size: 11px; color: var(--mut); }
+#music button { width: 38px; height: 38px; flex: none; border: 0; border-radius: 19px; background: #1b1c1f; color: var(--fg); font-size: 15px; }
+#music button:active { background: #e5231b; }
+
+/* panel de simulación */
+#panel { background: var(--panel); border-top: 1px solid var(--line); padding: 8px 16px;
+  display: flex; flex-wrap: wrap; gap: 6px 20px; align-items: center; font-size: 12.5px; }
+#panel label { display: flex; align-items: center; gap: 6px; color: #c8c8cc; white-space: nowrap; }
+#panel input[type=range] { width: 130px; }
+#panel output { min-width: 3.2em; text-align: right; color: var(--fg); font-variant-numeric: tabular-nums; }
+#panel select, #panel input[type=checkbox] { accent-color: #e5231b; }
+#panel select { background: #1b1c1f; color: var(--fg); border: 1px solid var(--line); border-radius: 4px; }
+#panel .sep { width: 1px; align-self: stretch; background: var(--line); }
+#panel input:disabled, #panel select:disabled { opacity: .35; }
+.kiosk #panel { display: none; }   /* dentro de la app Android: sin panel de simulación */
+/* launcher: barra lateral y cajón de apps (solo con window.Android) */
+#dock { position: fixed; left: 0; top: 0; bottom: 0; width: 280px; display: none; flex-direction: column;
+  justify-content: center; gap: 12px; padding: 0 20px; z-index: 5; font-family: var(--font); }
+.kiosk #dock { display: flex; pointer-events: none; }   /* el hueco entre botones cuenta como espacio libre */
+.kiosk #dock .tile { pointer-events: auto; }
+.kiosk.nodock #dock { display: none; }
+.tile { display: flex; align-items: center; gap: 14px; text-align: left; color: var(--fg); font: inherit; font-size: 18px;
+  letter-spacing: .5px; border: 1px solid #2a2b2f; border-radius: 14px; padding: 10px 14px;
+  background: linear-gradient(160deg, #1b1c1f, #0b0b0c); box-shadow: inset 0 1px 0 rgba(255,255,255,.06); overflow: hidden; }
+.tile:active { background: linear-gradient(160deg, #e5231b, #8d120d); border-color: #e5231b; }
+.tile .ic { width: 52px; height: 52px; flex: none; border-radius: 12px; display: grid; place-items: center;
+  background: #26272b; font-size: 26px; color: #c9c9ce; overflow: hidden; }
+.tile .ic img { width: 100%; height: 100%; object-fit: contain; }
+.tile .nm { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+#drawer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.99); z-index: 10; display: none; padding: 26px 40px; overflow-y: auto; font-family: var(--font); }
+#drawer.open { display: block; }
+#drawer h2 { margin: 0 0 18px; font-size: 22px; letter-spacing: 3px; color: var(--mut); font-weight: normal; }
+#drawer .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 12px; }
+
+/* menú Datos: todas las lecturas */
+#data { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.99); z-index: 11; display: none; padding: 22px 36px; font-family: var(--font); }
+#data.open { display: flex; flex-direction: column; }
+#data h2 { margin: 0 0 14px; font-size: 22px; letter-spacing: 3px; color: var(--mut); font-weight: normal; }
+#data .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,.8fr) minmax(0,.8fr) minmax(0,1.9fr); gap: 28px; }
+#data .col { overflow-y: auto; border: 1px solid #2a2b2f; border-radius: 14px; padding: 8px 18px 14px; background: #0a0a0b; }
+#data h3 { margin: 12px 0 6px; font-size: 15px; letter-spacing: 2px; color: var(--mut); font-weight: normal; }
+#data .row { display: flex; justify-content: space-between; gap: 14px; padding: 5px 0; border-bottom: 1px solid #17181a; font-size: 17px; }
+#data .row .k { color: #b8b8be; } #data .row .v { color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+#data .row.zero .v { color: #4a4a50; }
+#data .row .v i { white-space: nowrap; font-style: normal; font-size: 13px; color: var(--mut); margin-left: 10px; }
+#data .row.bad .k, #data .row.bad .v { color: var(--red); } #data .row.bad .v i { color: #ff8a8a; }
+#data .close { position: absolute; right: 30px; top: 16px; width: 72px; height: 56px; border: 1px solid #2a2b2f; border-radius: 12px;
+  background: #1b1c1f; color: var(--fg); font-size: 32px; }
+#data .tools { position: absolute; right: 118px; top: 16px; display: flex; gap: 10px; }
+#data .tochain { height: 56px; padding: 0 22px; border: 1px solid #2a2b2f; border-radius: 12px;
+  background: #1b1c1f; color: var(--fg); font: 17px var(--font); letter-spacing: 2px; }
+.rec-pick { cursor: pointer; }
+.rec-pick .cb { display: inline-block; width: 20px; height: 20px; border: 2px solid #5a5b61; border-radius: 5px; margin-right: 12px; vertical-align: -4px; }
+.rec-pick.on .cb { background: var(--red); border-color: var(--red); }
+.rec-pick.on .k { color: var(--fg); }
+.rec-ctl { display: flex; flex-direction: column; gap: 16px; padding: 14px 0; }
+.rec-btn { height: 72px; border: 1px solid #2a2b2f; border-radius: 14px; background: #1b1c1f; color: var(--fg); font: 24px var(--font); letter-spacing: 3px; }
+.rec-btn.go { background: #7a1414; border-color: #b02020; }
+.rec-btn[disabled] { opacity: .35; }
+.rec-msg { font-size: 18px; color: #b8b8be; min-height: 52px; }
+#recDot { position: fixed; top: 10px; right: 14px; z-index: 30; display: none; color: var(--red); font: 16px var(--font); letter-spacing: 2px; }
+#recDot.on { display: block; }
+.pnl { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0,0,0,.99); z-index: 12; display: none; padding: 22px 36px; font-family: var(--font); }
+.pnl.open { display: flex; flex-direction: column; }
+.pnl h2 { margin: 0 0 14px; font-size: 22px; letter-spacing: 3px; color: var(--mut); font-weight: normal; }
+.pnl .cols { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0,1fr) minmax(0,1.3fr); gap: 28px; }
+.pnl .col { overflow-y: auto; border: 1px solid #2a2b2f; border-radius: 14px; padding: 8px 18px 14px; background: #0a0a0b; }
+.pnl h3 { margin: 12px 0 6px; font-size: 15px; letter-spacing: 2px; color: var(--mut); font-weight: normal; }
+.pnl .row { display: flex; justify-content: space-between; gap: 14px; padding: 6px 0; border-bottom: 1px solid #17181a; font-size: 18px; }
+.pnl .row .k { color: #b8b8be; } .pnl .row .v { color: var(--fg); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pnl .row .k small { display: block; font-size: 12px; color: var(--mut); }
+.pnl .row.bad .k, .pnl .row.bad .v { color: var(--red); }
+.pnl .row.zero .v { color: #4a4a50; }
+.pnl .dot { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: var(--red); } .pnl .dot.on { background: #2ecc40; }
+.pnl p { margin: 6px 0 10px; font-size: 16px; line-height: 1.45; color: #c9c9ce; }
+.pnl p b { color: var(--fg); font-weight: normal; }
+.pnl p.warn { color: var(--mut); font-size: 14px; }
+.pnl .close { position: absolute; right: 30px; top: 16px; width: 72px; height: 56px; border: 1px solid #2a2b2f; border-radius: 12px;
+  background: #1b1c1f; color: var(--fg); font-size: 32px; }
+#drawer .close { position: fixed; right: 30px; top: 18px; width: 72px; height: 56px; border: 1px solid #2a2b2f; border-radius: 12px;
+  background: #1b1c1f; color: var(--fg); font-size: 32px; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="stage">
+    <canvas id="cSpeed"></canvas>
+    <canvas id="cRpm"></canvas>
+
+    <div id="lamps">
+      <div class="lamp arrow green" id="lL"><svg viewBox="0 0 40 40"><path d="M3 20 L20 3 V12 H37 V28 H20 V37Z"/></svg></div>
+      <div class="lamp blue" id="lHigh"><svg viewBox="0 0 40 40"><path d="M17 8 C30 8 30 32 17 32Z"/><path d="M4 13 H12 M4 20 H12 M4 27 H12"/></svg></div>
+      <div class="lamp red" id="lHand"><svg viewBox="0 0 40 40"><circle cx="20" cy="20" r="10"/><path d="M8 9 A15 15 0 0 0 8 31 M32 9 A15 15 0 0 1 32 31"/><path d="M17 26 V14 H21 A3 3 0 0 1 21 20 H17"/></svg></div>
+      <div class="lamp amber" id="lDoor"><svg viewBox="0 0 40 40"><path d="M9 6 H27 V34 H9Z"/><path d="M27 14 L37 10 V28 L27 26"/></svg></div>
+      <div class="lamp amber" id="lDpf"><svg viewBox="0 0 40 40"><rect x="7" y="11" width="24" height="18" rx="3"/><path d="M13 16 V24 M19 16 V24 M25 16 V24 M2 20 H7 M31 20 H38"/></svg></div>
+      <div class="lamp arrow green r" id="lR"><svg viewBox="0 0 40 40"><path d="M3 20 L20 3 V12 H37 V28 H20 V37Z"/></svg></div>
+    </div>
+
+    <div id="gear"><span id="gearSel">D</span><span id="gearNum">1</span></div>
+    <div class="txt" id="outTemp"><small>EXT</small><span id="outTempV">--</span></div>
+    <div class="txt" id="odo"><small>TOTAL</small><span id="odoV">--</span></div>
+    <div class="txt" id="oilT"><small>ACEITE</small><span id="oilTV">--</span></div>
+    <div class="txt" id="clock"><small>HORA</small><span id="clockV">--:--</span></div>
+
+    <div id="hub">
+      <div class="pg" id="pgAlert"></div>
+      <div class="pg" id="pgNav">
+        <div class="nTop"><div id="nIc"></div><div><div id="nDist"></div><div id="nStreet"></div></div></div>
+        <div id="nSub"></div>
+      </div>
+      <div class="pg" id="pgSport"><canvas id="cSport"></canvas></div>
+      <div class="pg" id="pgTrip">
+        <div class="tHead">VIAJE · DESDE EL ARRANQUE</div>
+        <div class="tGrid">
+          <div><small>DISTANCIA</small><span id="tDist">--</span></div><div><small>TIEMPO</small><span id="tTime">--</span></div>
+          <div><small>VEL. MEDIA</small><span id="tAvg">--</span></div><div><small>CONSUMO</small><span id="tCons">--</span></div>
+          <div><small>DEPÓSITO</small><span id="tTank">--</span></div><div><small>AUTONOMÍA</small><span id="tRange">--</span></div>
+        </div>
+      </div>
+      <div class="pg" id="pgMaint"><div class="tHead">MANTENIMIENTO</div><div id="mList"></div></div>
+      <div id="hubDots"></div>
+    </div>
+    <div id="music"><img id="mArt" alt=""><div class="mt"><b id="mTitle"></b><span id="mArtist"></span></div>
+      <button data-c="prev">⏮</button><button data-c="toggle" id="mPlay">⏵</button><button data-c="next">⏭</button></div>
+  </div>
+</div>
+
+<div id="panel"></div>
+
+<div id="dock"></div>
+<div id="chain" class="pnl"><button class="close" id="chainClose">×</button><h2>CADENA DE DISTRIBUCIÓN · N47</h2><div class="cols"><div class="col" id="chainVals"></div><div class="col" id="chainInfo"></div></div></div>
+<div id="turbo" class="pnl"><button class="close" id="turboClose">×</button><h2>TURBO · ESTADO</h2><div class="cols"><div class="col" id="turboVals"></div><div class="col" id="turboInfo"></div></div></div>
+<div id="dpf" class="pnl"><button class="close" id="dpfClose">×</button><h2>FILTRO DE PARTÍCULAS (DPF) · ESTADO</h2><div class="cols"><div class="col" id="dpfVals"></div><div class="col" id="dpfInfo"></div></div></div>
+<div id="maint" class="pnl"><button class="close" id="maintClose">×</button><h2>MANTENIMIENTO</h2><div class="cols" style="grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)"><div class="col" id="maintList"></div><div class="col" id="maintInfo"></div></div></div>
+<div id="recDot">● REC</div>
+<div id="rec" class="pnl"><button class="close" id="recClose">×</button><h2>GRABAR SENSORES</h2><div class="cols"><div class="col" id="recList"><h3>CAN · RADIO</h3><div id="recCan"></div><h3>OBD2</h3><div id="recObd"></div><h3>ECU</h3><div id="recEcu"></div><h3>OTROS</h3><div id="recBas"></div></div><div class="col"><div class="rec-ctl"><div class="row"><span class="k">Elegidos</span><span class="v" id="recN">0</span></div><div class="row"><span class="k">Muestras</span><span class="v" id="recS">0</span></div><div class="row"><span class="k">Duración</span><span class="v" id="recT">0 s</span></div><button class="rec-btn" id="recTD">TURBO + DPF</button><button class="rec-btn go" id="recGo">GRABAR</button><button class="rec-btn" id="recStop" disabled>PARAR</button><button class="rec-btn" id="recSend" disabled>ENVIAR</button><div class="rec-msg" id="recMsg">Marca los sensores y pulsa GRABAR. Puedes cerrar este panel: sigue grabando.</div></div></div></div></div>
+<div id="data"><button class="close" id="dataClose">×</button><div class="tools"><button class="tochain" id="toRec">GRABAR ›</button><button class="tochain" id="toTurbo">TURBO ›</button><button class="tochain" id="toDpf">DPF ›</button><button class="tochain" id="toChain">CADENA ›</button><button class="tochain" id="toMaint">MANTENIM. ›</button></div><h2>DATOS DEL COCHE</h2><div class="cols"><div class="col" id="dataCan"></div><div class="col" id="dataObd"></div><div class="col" id="dataEcu"></div></div></div>
+<div id="drawer"><button class="close" id="drawerClose">×</button><h2>APLICACIONES</h2><div class="grid" id="drawerGrid"></div></div>
+
+<script>
+"use strict";
+/* ============================================================
+   Estado = frontera con Android. Todo lo que dibuja el dash sale de aquí.
+   En la radio, lo rellenará el lector CAN (logcat / broadcast / ICarInfoService).
+   ============================================================ */
+const state = {
+  speed: 0,          // km/h               (trama 0x18, sin verificar en marcha)
+  rpm: 850,          // rev/min            (trama 0x18, sin verificar en marcha)
+  fuel: 8,           // L restantes (Syyl) (verificado: ~8 L)
+  range: 121,        // km (EndurOil)      (verificado: 121 km)
+  odo: 237236,       // km (Distance)      (verificado: 237 236 km)
+  gearSel: "D",      // P R N D            (byte 1 de 0x12, mapeo sin confirmar)
+  gearNum: 1,        // marcha engranada; null = sin dato, solo se muestra la letra (no se estima)
+  outTemp: 150,      // décimas de °C      (0x12: byte5*5-400)
+  raw: [],           // los 82 valores de requestCarBaseInfo() tal cual llegan de la radio (CAN 176)
+  obd: {},           // PID OBD2 (hex, modo 01) -> bytes de datos en hex, del vLinker
+  engTemp: null,     // °C refrigerante    (no está en Zmyt; OBD2 sin comprobar); null = sin dato
+  time: null,        // Date; null = hora del sistema
+  night: null,       // null = automático (hora y lugar); true/false = fuerza noche/día
+  nav: null,         // navegación activa {t: título/distancia, x: calle, s: llegada, i: icono PNG base64}; null = sin ruta (modo normal)
+  media: null,       // reproductor {t: título, a: artista, p: sonando, i: carátula JPEG base64}; null = sin sesión
+  lights: { left: false, right: false, high: false, hand: false, door: false },
+  ecu: {             // lecturas KWP2000 de las ECU (DDE/EGS/KOMBI/DSC); null = sin dato
+    gear: null,      // marcha real 1..8 (EGS 0x18, $21 0A)
+    shown: null,     // marcha en el cuadro (EGS $22 DA20): 0 = D automático, >0 = modo manual/secuencial
+    oilT: null, gbT: null, coolant: null, charge: null,   // °C: aceite motor, aceite caja, refrigerante, aire de carga
+    boost: null, boostTgt: null,                           // hPa absolutos: turbo real y objetivo
+    latG: null, lonG: null, steer: null,                   // g, g, ° de volante
+    soot: null, regen: null, tankL: null,                  // g de hollín, nº de regeneraciones, litros exactos
+    exhP: null, tcAct: null, tcDes: null, govDvt: null, tcCut: null, tcMon: null,   // turbo (solo con su panel abierto): escape antes de turbina, actuador real/pedido, desviación, desconexión, monitorización
+    dpfDp: null, exhT: null, ash: null, sinceKm: null, rgnLock: null, rgnAvg: null, rgnReq: null, rgnInt: null, rgnRun: null,   // DPF (solo con su panel abierto)
+    camOfs: null, camSt: null, crkSt: null, crkSt2: null,  // cadena: offset árbol de levas/cigüeñal (°CrS) y estados de señal (solo con el panel abierto)
+  },
+};
+const CFG = {
+  tankL: 63,         // SUPUESTO (depósito del X1 E84); solo escala la barra de combustible
+  speedMax: 240, rpmMax: 6, rpmRed: 4.8,   // 118d (diésel, N47): corte ~5000 rpm; rpmRed aproximado, confirmar con el cuadro
+  lat: 36.4, lon: -6.2,   // SUPUESTO (Cádiz): solo decide cuándo es de noche
+  logo: "X1",        // texto del logo del cuentarrevoluciones; "" lo quita
+  engArc: { min: 50, max: 130, step: 5, cold: 70, hot: 110 },   // arco de temp. motor (°C)
+};
+
+const SZ = 450, C = SZ / 2, R = 2;                    // lienzo 450 px lógicos a 2x
+const FONT = 'EuroBlack, "Arial Black", Arial, sans-serif';
+const START = 150, SWEEP = 240;                       // grados lienzo (horario desde el este)
+const TAU = Math.PI * 2, rad = d => d * Math.PI / 180;
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/* paleta de las esferas: día (blanco) y noche (ámbar). Rojo de la zona roja y de los avisos, azul/rojo del arco de temperatura y rayas del logo no cambian */
+const PAL = {
+  d: { fg: "#f2f2f4", mn: "#a9a9ae", num: "#fff",    sub: "#8d8d93", mut: "#7a7a80", dim: "#9a9aa0", needle: "#f01f14", glow: "rgba(255,40,30,.65)",  rim: "#c9c9ce" },
+  n: { fg: "#ff9a2a", mn: "#b86a14", num: "#ffa938", sub: "#a86a1c", mut: "#a86a1c", dim: "#c98022", needle: "#ff6a0a", glow: "rgba(255,120,20,.7)", rim: "#b86a14" },
+};
+let pal = PAL.d, curNight;
+
+/* ---------- capa estática de cada esfera ---------- */
+function carbonPattern(g) {
+  const t = document.createElement("canvas"); t.width = t.height = 8;
+  const c = t.getContext("2d");
+  c.fillStyle = "#0d0d0e"; c.fillRect(0, 0, 8, 8);
+  c.fillStyle = "#19191b"; c.fillRect(0, 0, 4, 4); c.fillRect(4, 4, 4, 4);
+  c.strokeStyle = "rgba(255,255,255,.045)"; c.lineWidth = 1;
+  c.beginPath(); c.moveTo(0, 8); c.lineTo(8, 0); c.stroke();
+  return g.createPattern(t, "repeat");
+}
+
+function buildStatic(cfg) {
+  const cv = document.createElement("canvas");
+  cv.width = cv.height = SZ * R;
+  const g = cv.getContext("2d"); g.scale(R, R);
+
+  // bisel cromado
+  let chrome;
+  if (g.createConicGradient) {
+    chrome = g.createConicGradient(rad(-30), C, C);
+    [[0,"#ececef"],[.12,"#55565a"],[.25,"#f7f7f9"],[.38,"#36373a"],[.5,"#cfcfd4"],
+     [.62,"#46474b"],[.75,"#fafafc"],[.88,"#38393c"],[1,"#ececef"]].forEach(([p, col]) => chrome.addColorStop(p, col));
+  } else {
+    chrome = g.createRadialGradient(C, C, 190, C, C, 224);
+    chrome.addColorStop(0, "#444"); chrome.addColorStop(.5, "#ddd"); chrome.addColorStop(1, "#555");
+  }
+  g.fillStyle = chrome;
+  g.beginPath(); g.arc(C, C, 224, 0, TAU); g.moveTo(C + 205, C); g.arc(C, C, 205, 0, TAU, true); g.fill("evenodd");
+  g.fillStyle = "#000";
+  g.beginPath(); g.arc(C, C, 205, 0, TAU); g.fill();
+
+  // esfera de fibra de carbono
+  g.save();
+  g.beginPath(); g.arc(C, C, 201, 0, TAU); g.clip();
+  g.fillStyle = carbonPattern(g); g.fillRect(0, 0, SZ, SZ);
+  const vg = g.createRadialGradient(C, C - 40, 20, C, C, 205);
+  vg.addColorStop(0, "rgba(255,255,255,.07)"); vg.addColorStop(.6, "rgba(0,0,0,0)"); vg.addColorStop(1, "rgba(0,0,0,.55)");
+  g.fillStyle = vg; g.fillRect(0, 0, SZ, SZ);
+
+  // sector inferior negro (barra de combustible / textos)
+  g.fillStyle = "#000"; g.fillRect(0, C + 112, SZ, SZ);
+  g.fillStyle = "#34353a"; g.fillRect(0, C + 112, SZ, 1.5);
+  g.restore();
+
+  // zona roja
+  const ang = v => rad(START + SWEEP * v / cfg.max);
+  if (cfg.red != null) {
+    g.strokeStyle = "#d4150f"; g.lineWidth = 5; g.lineCap = "butt";
+    g.beginPath(); g.arc(C, C, 196, ang(cfg.red), ang(cfg.max)); g.stroke();
+  }
+
+  // marcas y cifras
+  const n = Math.round(cfg.max / cfg.minor);
+  for (let i = 0; i <= n; i++) {
+    const v = i * cfg.minor;
+    const major = Math.abs(v / cfg.major - Math.round(v / cfg.major)) < 1e-6;
+    const a = ang(v), ca = Math.cos(a), sa = Math.sin(a);
+    const inRed = cfg.red != null && v >= cfg.red - 1e-6;
+    g.strokeStyle = inRed ? "#ff3b30" : (major ? pal.fg : pal.mn);
+    g.lineWidth = major ? 3.2 : 1.6;
+    const r1 = 189, r0 = major ? 170 : 178;
+    g.beginPath(); g.moveTo(C + ca * r0, C + sa * r0); g.lineTo(C + ca * r1, C + sa * r1); g.stroke();
+    if (major) {
+      g.fillStyle = inRed ? "#ff5a50" : pal.fg;
+      g.font = `${cfg.labelPx}px ${FONT}`; g.textAlign = "center"; g.textBaseline = "middle";
+      const s = String(Math.round(v * 10) / 10);
+      // labelR = borde exterior de la cifra: se resta su semiextensión en la dirección radial
+      const lr = cfg.labelR - (Math.abs(ca) * g.measureText(s).width + Math.abs(sa) * cfg.labelPx * .75) / 2;
+      g.fillText(s, C + ca * lr, C + sa * lr);
+    }
+  }
+  // logo propio: franjas tricolor + texto (en lugar del «///M2»)
+  if (cfg.logo) {
+    const px = 30, sw = 7, sg = 3, sk = -.25;          // sk: inclinación (cursiva)
+    g.font = `${px}px ${FONT}`;
+    const stripes = 3 * (sw + sg) + 4, x0 = C - (stripes + g.measureText(cfg.logo).width) / 2;
+    g.save(); g.translate(0, C - 85); g.transform(1, 0, sk, 1, 0, 0);
+    ["#4fb3e8", "#2a3f9a", "#e5231b"].forEach((col, i) => {
+      g.fillStyle = col; g.fillRect(x0 + i * (sw + sg), -px * .36, sw, px * .72);
+    });
+    g.fillStyle = pal.fg; g.textAlign = "left"; g.textBaseline = "middle";
+    g.fillText(cfg.logo, x0 + stripes, 0);
+    g.restore();
+  }
+  return cv;
+}
+
+const DIALS = {
+  speed: { max: CFG.speedMax, major: 20, minor: 10, red: null,       labelPx: 15, labelR: 163 },
+  rpm:   { max: CFG.rpmMax,   major: 1,  minor: .5, red: CFG.rpmRed, labelPx: 27, labelR: 161, logo: CFG.logo },
+};
+
+/* ---------- aguja ---------- */
+function drawNeedle(g, cfg, value) {
+  const a = rad(START + SWEEP * clamp(value / cfg.max, 0, 1.03));
+  g.save();
+  g.translate(C, C); g.rotate(a);
+  g.shadowColor = pal.glow; g.shadowBlur = 10;
+  g.fillStyle = pal.needle;
+  g.beginPath();
+  g.moveTo(-34, -4.5); g.lineTo(0, -6); g.lineTo(188, -1.6);   // cola 34: no alcanza la lectura (C+43)
+  g.lineTo(188, 1.6);  g.lineTo(0, 6);  g.lineTo(-34, 4.5);
+  g.closePath(); g.fill();
+  g.restore();
+  // buje
+  const hub = g.createRadialGradient(C - 6, C - 6, 2, C, C, 26);
+  hub.addColorStop(0, "#3a3b3f"); hub.addColorStop(1, "#050506");
+  g.fillStyle = hub; g.beginPath(); g.arc(C, C, 25, 0, TAU); g.fill();
+  g.strokeStyle = pal.rim; g.lineWidth = 2; g.beginPath(); g.arc(C, C, 25, 0, TAU); g.stroke();
+  g.fillStyle = "#e5231b"; g.beginPath(); g.arc(C, C, 4.5, 0, TAU); g.fill();
+}
+
+const fmtInt = v => Math.round(v).toLocaleString("es-ES", { useGrouping: false });
+const fmtMiles = v => Math.round(v).toLocaleString("es-ES");
+
+function text(g, s, x, y, px, col, align = "center") {
+  g.font = `${px}px ${FONT}`; g.fillStyle = col; g.textAlign = align; g.textBaseline = "middle";
+  g.fillText(s, x, y);
+}
+
+/* ---------- ensamblado ---------- */
+const cSpeed = document.getElementById("cSpeed"), cRpm = document.getElementById("cRpm");
+for (const c of [cSpeed, cRpm]) { c.width = c.height = SZ * R; }
+const gS = cSpeed.getContext("2d"), gR = cRpm.getContext("2d");
+let stSpeed, stRpm;
+
+const disp = { speed: 0, rpm: 0, fuel: 0 };      // valores suavizados que se dibujan
+
+function drawSpeed() {
+  gS.setTransform(R, 0, 0, R, 0, 0); gS.clearRect(0, 0, SZ, SZ);
+  gS.drawImage(stSpeed, 0, 0, SZ, SZ);
+  drawNeedle(gS, DIALS.speed, disp.speed);
+  text(gS, fmtInt(disp.speed), C, C + 68, 50, pal.num);
+  text(gS, "km/h", C, C + 98, 13, pal.sub);
+
+  // combustible: litros, barra y autonomía
+  text(gS, `${fmtInt(state.fuel)} L`, C, C + 136, 14, pal.dim);
+  const frac = clamp(disp.fuel / CFG.tankL, 0, 1), bw = 200, bx = C - bw / 2, by = C + 165;
+  gS.fillStyle = "#1d1e21"; gS.fillRect(bx, by, bw, 8);
+  gS.fillStyle = frac < .15 ? "#ff3b30" : pal.fg; gS.fillRect(bx, by, bw * frac, 8);
+  text(gS, "E", bx, by - 9, 11, pal.sub, "left"); text(gS, "F", bx + bw, by - 9, 11, pal.sub, "right");
+  text(gS, `${fmtInt(state.range)} km`, C, C + 189, 17, pal.fg);
+}
+
+function drawRpm() {
+  gR.setTransform(R, 0, 0, R, 0, 0); gR.clearRect(0, 0, SZ, SZ);
+  gR.drawImage(stRpm, 0, 0, SZ, SZ);
+  drawNeedle(gR, DIALS.rpm, disp.rpm / 1000);
+  text(gR, "x1000 /min", C, C + 78, 13, pal.sub);
+
+  // arco de temperatura del motor (sitio del arco azul→rojo del M2): 128° → 52° por abajo;
+  // se encienden las marcas hasta el valor; sin dato, todas apagadas
+  const A = CFG.engArc, n = Math.round((A.max - A.min) / A.step);
+  gR.lineWidth = 3; gR.lineCap = "butt";
+  for (let i = 0; i <= n; i++) {
+    const v = A.min + i * A.step, a = rad(128 - 76 * i / n), ca = Math.cos(a), sa = Math.sin(a);
+    gR.strokeStyle = v < A.cold ? "#3b8bff" : v > A.hot ? "#ff3b30" : pal.fg;
+    gR.globalAlpha = state.engTemp != null && state.engTemp >= v ? 1 : .18;
+    gR.beginPath(); gR.moveTo(C + ca * 184, C + sa * 184); gR.lineTo(C + ca * 195, C + sa * 195); gR.stroke();
+  }
+  gR.globalAlpha = 1;
+  text(gR, "C", C + Math.cos(rad(135)) * 178, C + Math.sin(rad(135)) * 178, 11, "#3b8bff");
+  text(gR, "H", C + Math.cos(rad(45)) * 178, C + Math.sin(rad(45)) * 178, 11, "#ff3b30");
+}
+
+/* ---------- día / noche: salida y puesta de sol por fecha y posición (sin red; error ~15 min por la ecuación del tiempo) ----------
+   Todo en UTC: no depende de la zona horaria de la radio. Con fix GPS, dash.set({loc}) pone lat/lon reales y corrige el reloj (clockOff). */
+let clockOff = 0, gpsFix = false;
+const nowD = () => new Date(Date.now() + clockOff);
+function wantNight(dt) {
+  if (dt == null && state.night != null) return !!state.night;
+  const d = dt || state.time || nowD(), doy = Math.floor((d - Date.UTC(d.getUTCFullYear(), 0, 0)) / 864e5);
+  const la = rad(CFG.lat), de = rad(-23.44 * Math.cos(TAU * (doy + 10) / 365));
+  const c = (Math.cos(rad(90.833)) - Math.sin(la) * Math.sin(de)) / (Math.cos(la) * Math.cos(de));
+  if (c >= 1) return true; if (c <= -1) return false;                                 // noche / día polar
+  const half = Math.acos(c) * 720 / Math.PI, noon = 720 - 4 * CFG.lon;                // minutos UTC del mediodía solar
+  const diff = (((d.getUTCHours() * 60 + d.getUTCMinutes() - noon + 720) % 1440) + 1440) % 1440 - 720;   // -720..720 respecto al mediodía
+  return diff < -half || diff > half - 20;                                             // se enciende 20 min antes de la puesta
+}
+function setTheme(n) {
+  curNight = n; pal = n ? PAL.n : PAL.d;
+  document.body.classList.toggle("noche", n);
+  if (stSpeed) { stSpeed = buildStatic(DIALS.speed); stRpm = buildStatic(DIALS.rpm); }
+}
+
+/* ---------- testigos y textos HTML ---------- */
+const $ = id => document.getElementById(id);
+const el = { L: $("lL"), R: $("lR"), high: $("lHigh"), hand: $("lHand"), door: $("lDoor"), dpf: $("lDpf") };
+const gearCol = s => s === "P" ? "#ff3b30" : s === "N" ? "#35d36b" : s === "S" ? "#ffb020" : pal.fg;
+const pad = n => String(n).padStart(2, "0");
+
+function drawHud(t) {
+  const blink = Math.floor(t * 1.6) % 2 === 0;
+  const L = state.lights;
+  el.L.classList.toggle("on", L.left && blink);
+  el.R.classList.toggle("on", L.right && blink);
+  el.high.classList.toggle("on", L.high);
+  el.hand.classList.toggle("on", L.hand);
+  el.door.classList.toggle("on", L.door);
+  const nt = wantNight(); if (nt !== curNight) setTheme(nt);
+  const e = state.ecu, sport = e.shown > 0;
+  el.dpf.classList.toggle("on", e.rgnRun === 1 && blink);
+  // el cuadro enseña número de marcha solo en modo manual/secuencial
+  const sel = sport && state.gearSel === "D" ? "S" : state.gearSel, gn = e.gear != null ? e.gear : state.gearNum;
+  $("gearSel").textContent = sel;
+  $("gearSel").style.color = gearCol(sel);
+  $("gearNum").textContent = (sel === "D" || sel === "S") && gn > 0 ? gn : "";
+  $("oilTV").textContent = e.oilT == null ? "--" : `${Math.round(e.oilT)} °C`;
+  $("oilT").classList.toggle("bad", outOfRange("oilT", e.oilT));
+  hubUpdate();
+  $("outTempV").textContent = `${(state.outTemp / 10).toFixed(1).replace(".", ",")} °C`;
+  $("odoV").textContent = `${fmtMiles(state.odo)} km`;
+  const d = state.time || nowD();
+  $("clockV").textContent = `${pad(d.getHours())}:${pad(d.getMinutes())}`;
+  drawExtras();
+}
+
+/* ---------- tarjeta central y música (solo toca el DOM cuando cambian los datos) ---------- */
+const ARROW = '<svg viewBox="0 0 40 40"><path d="M20 3 L35 20 H25 V37 H15 V20 H5Z"/></svg>';
+let lastNav, lastMedia;
+function drawExtras() {
+  const n = state.nav, m = state.media, kn = JSON.stringify(n), km = JSON.stringify(m);
+  if (kn !== lastNav) {
+    lastNav = kn;
+    if (n) {
+      $("nDist").textContent = n.t; $("nStreet").textContent = n.x; $("nSub").textContent = n.s || "";
+      if (n.i) $("nIc").innerHTML = `<img alt="" src="data:image/png;base64,${n.i}">`; else $("nIc").innerHTML = ARROW;
+    }
+  }
+  if (km !== lastMedia) {
+    lastMedia = km;
+    $("music").classList.toggle("on", !!m);
+    if (m) {
+      $("mTitle").textContent = m.t || "—"; $("mArtist").textContent = m.a || "";
+      $("mPlay").textContent = m.p ? "⏸" : "⏵";
+      const im = $("mArt"); im.style.visibility = m.i ? "visible" : "hidden";
+      if (m.i) im.src = "data:image/jpeg;base64," + m.i;
+    }
+  }
+}
+for (const b of document.querySelectorAll("#music button"))
+  b.onclick = () => { try { window.Android && Android.media(b.dataset.c); } catch (e) { /* sin puente */ } };
+
+/* ---------- tarjeta central: páginas aviso, navegación, modo S y viaje; un toque en ella pasa a la siguiente (desliza en vertical) ---------- */
+const PG = { alert: $("pgAlert"), nav: $("pgNav"), sport: $("pgSport"), trip: $("pgTrip"), maint: $("pgMaint") };
+let hubList = [], hubCur = null, hubTap = 0, lastAlert = "";
+function markDots() { for (const d of $("hubDots").children) d.classList.toggle("on", d.dataset.k === hubCur); }
+function hubShow(k) {
+  if (k === hubCur) return;
+  const old = PG[hubCur], nw = PG[k];
+  if (old) { old.classList.remove("cur"); old.classList.add("prev"); setTimeout(() => old.classList.remove("prev"), 500); }
+  nw.classList.remove("prev"); nw.classList.add("cur"); hubCur = k; markDots();
+}
+$("hub").onclick = () => { hubTap = performance.now(); hubShow(hubList[(hubList.indexOf(hubCur) + 1) % hubList.length]); };
+
+/* avisos: la regeneración del DPF va siempre y al instante; el resto, fuera de rango más de 2 s */
+const aSince = {};
+function alertList(now) {
+  const e = state.ecu, out = [];
+  if (e.rgnRun === 1) out.push({ rg: 1, h: "REGENERANDO DPF", s: "NO APAGUES EL MOTOR", d: "Sigue conduciendo; puede tardar varios minutos." });
+  const bad = {};
+  for (const k of ["oilT", "gbT", "coolant", "charge", "soot", "tankL"]) if (outOfRange(k, e[k])) bad[k] = LIM[k].n.toUpperCase() + (LIM[k].min != null && e[k] < LIM[k].min ? " BAJO" : " ALTO");
+  if (boostBad()) bad.boost = "TURBO";
+  for (const k of Object.keys(aSince)) if (!(k in bad)) delete aSince[k];
+  for (const k of Object.keys(bad)) {
+    if (!aSince[k]) aSince[k] = now;
+    if (now - aSince[k] < 2000) continue;
+    const v = e[k], l = LIM[k];
+    out.push(k === "boost" ? { h: bad[k], s: "SIN PRESIÓN", d: "Con carga se queda lejos del objetivo." }
+      : { h: bad[k], s: `${k === "soot" || k === "tankL" ? f1(v) : Math.round(v)} ${l.u}`, d: "Rango " + rangeText(k) });
+  }
+  return out;
+}
+function drawAlert(al) {
+  const key = JSON.stringify(al); if (key === lastAlert) return; lastAlert = key;
+  const a = al[0], rows = al.slice(1, 4);
+  $("pgAlert").innerHTML = `<div class="aHead"><span>${a.rg ? "ATENCIÓN" : "AVISO"}</span><span>${al.length > 1 ? al.length + " AVISOS" : ""}</span></div>`
+    + `<div class="aMain ${a.rg ? "rg" : "wn"}"><div class="aH">${a.h}</div><div class="aS">${a.s}</div><div class="aD">${a.d}</div></div>`
+    + (rows.length ? `<div class="aRows">${rows.map(r => `<div class="aRow"><span>${r.h}</span><b>${r.s}</b></div>`).join("")}</div>` : "");
+}
+
+/* viaje desde el arranque de la app: km por la velocidad, consumo por el depósito exacto (suavizado; un salto de más de 3 L es un repostaje) */
+const trip = { km: 0, t0: performance.now(), f0: null, fs: null, carry: 0 };
+function tripStep(dt) {
+  trip.km += state.speed * dt / 3600;
+  const L = state.ecu.tankL; if (L == null) return;
+  if (trip.fs == null) { trip.fs = trip.f0 = L; return; }
+  if (L - trip.fs > 3) { trip.carry += trip.f0 - trip.fs; trip.fs = trip.f0 = L; return; }
+  trip.fs += (L - trip.fs) * (1 - Math.exp(-dt / 20));
+}
+const tv = (v, u) => `${v}<em>${u}</em>`;
+function drawTrip() {
+  const ms = performance.now() - trip.t0, h = ms / 3.6e6, e = state.ecu, used = trip.carry + (trip.fs == null ? 0 : trip.f0 - trip.fs);
+  $("tDist").innerHTML = tv(f1(trip.km), "km");
+  $("tTime").innerHTML = h < 1 ? tv(Math.floor(ms / 60000), "min") : tv(Math.floor(h) + ":" + pad(Math.floor(ms / 60000) % 60), "h");
+  $("tAvg").innerHTML = trip.km >= .2 ? tv(fmtInt(trip.km / h), "km/h") : "--";
+  $("tCons").innerHTML = trip.km >= 2 && used > .2 ? tv(f1(used / trip.km * 100), "L/100") : "--";
+  $("tTank").innerHTML = tv(e.tankL != null ? f1(e.tankL) : fmtInt(state.fuel), "L");
+  $("tRange").innerHTML = tv(fmtInt(state.range), "km");
+}
+
+/* mantenimiento: intervalos SUPUESTOS para un 118d (ajustar con el libro del coche). Lo hecho se guarda en el navegador de la app: {id: {km, t}} */
+const MANT = [
+  { id: "oil",   n: "Aceite y filtro",         km: 15000, mes: 12 },
+  { id: "air",   n: "Filtro de aire",          km: 30000, mes: 24 },
+  { id: "fuel",  n: "Filtro de gasóleo",       km: 30000 },
+  { id: "brake", n: "Líquido de frenos",                  mes: 24 },
+];
+let mantDone = {};
+try { mantDone = JSON.parse(localStorage.getItem("mant") || "{}") || {}; } catch (e) { mantDone = {}; }
+function mantLeft(m) {                       // {km, dias, bad, txt}; null = sin registrar
+  const r = mantDone[m.id]; if (!r) return null;
+  const km = m.km ? r.km + m.km - state.odo : null, dias = m.mes ? Math.round((r.t + m.mes * 30.44 * 864e5 - nowD()) / 864e5) : null;
+  const bad = (km != null && km <= 0) || (dias != null && dias <= 0);
+  const pk = km == null ? null : `${fmtMiles(Math.abs(km))} km`, pd = dias == null ? null : dias >= 60 || dias <= -60 ? `${Math.round(dias / 30.44)} m` : `${dias} d`;
+  return { km, dias, bad, txt: (bad ? "VENCIDO " : "") + [pk, pd].filter(Boolean).join(" · ") };
+}
+function mantSet(id) {
+  mantDone[id] = { km: Math.round(state.odo), t: +nowD() };
+  try { localStorage.setItem("mant", JSON.stringify(mantDone)); } catch (e) { /* sin almacenamiento */ }
+  lastMaint = ""; drawMaint();
+}
+let lastMaint = "";
+function drawMaint() {
+  const rows = MANT.map(m => ({ m, l: mantLeft(m) })), key = JSON.stringify(rows.map(r => r.l && r.l.txt)) + $("maint").classList.contains("open");
+  if (key === lastMaint) return; lastMaint = key;
+  $("mList").innerHTML = rows.map(({ m, l }) => `<div class="mRow ${l ? (l.bad ? "bad" : "") : "nd"}"><span>${m.n}</span><b>${l ? l.txt : "sin registrar"}</b></div>`).join("");
+  $("maintList").innerHTML = rows.map(({ m, l }) => `<div class="mRow ${l && l.bad ? "bad" : ""}"><span>${m.n}<small>${m.km ? "cada " + fmtMiles(m.km) + " km" : ""}${m.km && m.mes ? " o " : ""}${m.mes ? "cada " + m.mes + " meses" : ""}${l ? " · " + (l.bad ? "" : "faltan ") + l.txt : ""}</small></span><button data-m="${m.id}">HECHO</button></div>`).join("");
+  for (const b of $("maintList").querySelectorAll("button")) b.onclick = () => mantSet(b.dataset.m);
+}
+$("maintInfo").innerHTML = '<p>Pulsa <b>HECHO</b> al hacer cada revisión: guarda el kilometraje y la fecha de hoy.</p><p class="warn">Intervalos supuestos, no vienen del coche: ajustar en MANT (index.html) con el libro de mantenimiento.</p>';
+$("toMaint").onclick = () => { lastMaint = ""; $("maint").classList.add("open"); drawMaint(); };
+$("maintClose").onclick = () => { $("maint").classList.remove("open"); lastMaint = ""; };
+
+function hubUpdate() {
+  const now = performance.now(), e = state.ecu, al = alertList(now), sport = e.shown > 0 && !state.nav, l = [];
+  if (al.length) { l.push("alert"); drawAlert(al); }
+  if (state.nav) l.push("nav");
+  if (sport) l.push("sport");
+  l.push("trip", "maint");
+  document.body.classList.toggle("card", al.length > 0 || !!state.nav || sport);
+  $("hub").classList.toggle("rg", e.rgnRun === 1);
+  if (l.join() !== hubList.join()) {
+    const nuevo = l.filter(k => k !== "trip" && k !== "maint" && hubList.indexOf(k) < 0);       // página recién aparecida: se va a ella sola
+    hubList = l; $("hubDots").innerHTML = l.map(k => `<i data-k="${k}"></i>`).join(""); $("hubDots").style.display = l.length > 1 ? "" : "none";
+    if (nuevo.length) hubShow(nuevo[0]); else if (l.indexOf(hubCur) < 0) hubShow(l[0]); else markDots();
+  } else if (l[0] === "alert" && hubCur !== "alert" && now - hubTap > 10000) hubShow("alert");   // un aviso no se queda 10 s sin verse
+  if (sport && hubCur === "sport") drawSport();
+  if (hubCur === "maint") drawMaint();
+}
+
+/* ---------- lecturas de las ECU: objetivo y alarma ---------- */
+/* Rangos objetivo SUPUESTOS para N47 118d + 8HP (no vienen en los ficheros de la app): ajustar con el coche.
+   warm: el mínimo solo cuenta con el motor caliente (si no, estar frío es normal). */
+const LIM = {
+  oilT:   { n: "Aceite motor",   min: 80, max: 120, warm: true, u: "°C" },
+  gbT:    { n: "Aceite caja",    min: 70, max: 110, warm: true, u: "°C" },
+  coolant:{ n: "Refrigerante",   min: 80, max: 110, warm: true, u: "°C" },
+  charge: { n: "Aire de carga",           max: 70,              u: "°C" },
+  soot:   { n: "Hollín DPF",              max: 45,              u: "g" },
+  tankL:  { n: "Depósito",       min: 7,                        u: "L" },
+};
+const f1 = (v, d = 1) => v.toFixed(d).replace(".", ",");
+const isWarm = () => (state.ecu.coolant != null ? state.ecu.coolant : state.engTemp != null ? state.engTemp : 0) >= 80;
+function outOfRange(k, v) {
+  const l = LIM[k];
+  return v != null && ((l.max != null && v > l.max) || (l.min != null && v < l.min && (!l.warm || isWarm())));
+}
+const rangeText = k => { const l = LIM[k]; return (l.min != null && l.max != null ? `${l.min}–${l.max}` : l.max != null ? `≤ ${l.max}` : `≥ ${l.min}`) + " " + l.u; };
+/* turbo: rojo si con carga se queda lejos del objetivo durante más de 1,5 s (el retardo al pisar no cuenta) */
+let boostSince = 0;
+function boostBad() {
+  const e = state.ecu;
+  if (e.boost == null || e.boostTgt == null || e.boostTgt < 1300 || Math.abs(e.boost - e.boostTgt) <= Math.max(150, e.boostTgt * .1)) { boostSince = 0; return false; }
+  if (!boostSince) boostSince = performance.now();
+  return performance.now() - boostSince > 1500;
+}
+const baro = () => state.obd["33"] ? parseInt(state.obd["33"].slice(0, 2), 16) * 10 : 1013;   // hPa; OBD2 33 si está
+const boostBar = h => { const b = (h - baro()) / 1000; return (b >= 0 ? "+" : "") + f1(b, 2) + " bar"; };
+
+/* panel deportivo (página de la tarjeta en modo S, sin navegación): turbo real/objetivo + fuerzas G + temperaturas */
+const cSport = $("cSport"); cSport.width = 400 * R; cSport.height = 320 * R;
+const gP = cSport.getContext("2d"), gTrail = [];
+function drawSport() {
+  const g = gP, e = state.ecu, MUT = pal.mut, RED = "#ff3030";
+  g.setTransform(R, 0, 0, R, 0, 0); g.clearRect(0, 0, 400, 320);
+  const bad = boostBad();
+  text(g, "TURBO", 24, 30, 13, MUT, "left");
+  text(g, e.boost == null ? "--" : boostBar(e.boost), 376, 30, 22, bad ? RED : pal.fg, "right");
+  g.fillStyle = "#1b1c1f"; g.fillRect(24, 50, 352, 14);
+  const X = h => 24 + clamp((h - baro() + 400) / 2400, 0, 1) * 352;       // escala -0,4 … +2,0 bar
+  if (e.boost != null) { g.fillStyle = bad ? RED : pal.fg; g.fillRect(24, 50, X(e.boost) - 24, 14); }
+  if (e.boostTgt != null) {
+    g.fillStyle = "#ffb020"; g.fillRect(X(e.boostTgt) - 2, 44, 4, 26);
+    text(g, "OBJ " + boostBar(e.boostTgt), 376, 84, 13, MUT, "right");
+  }
+  const cx = 118, cy = 212, r = 92;                                     // fuerzas G: arriba = acelerar, derecha = curva a la derecha
+  g.strokeStyle = "#2a2b2f"; g.lineWidth = 1.5;
+  for (const k of [.5, 1]) { g.beginPath(); g.arc(cx, cy, r * k, 0, TAU); g.stroke(); }
+  g.beginPath(); g.moveTo(cx - r, cy); g.lineTo(cx + r, cy); g.moveTo(cx, cy - r); g.lineTo(cx, cy + r); g.stroke();
+  text(g, "1 G", cx + r * .72, cy - r * .72 - 8, 11, MUT); text(g, "0,5", cx + r * .36, cy - r * .36 - 8, 11, MUT);
+  if (e.latG != null && e.lonG != null) {
+    gTrail.push([e.latG, e.lonG]); if (gTrail.length > 40) gTrail.shift();
+    gTrail.forEach(([a, b], i) => {
+      g.fillStyle = `rgba(255,176,32,${(i / gTrail.length) * .55})`;
+      g.beginPath(); g.arc(cx + clamp(a, -1, 1) * r, cy - clamp(b, -1, 1) * r, 3, 0, TAU); g.fill();
+    });
+    g.fillStyle = "#ffb020"; g.beginPath(); g.arc(cx + clamp(e.latG, -1, 1) * r, cy - clamp(e.lonG, -1, 1) * r, 7, 0, TAU); g.fill();
+  }
+  const rows = [["LAT", e.latG == null ? null : f1(Math.abs(e.latG), 2) + " G"], ["LONG", e.lonG == null ? null : f1(Math.abs(e.lonG), 2) + " G"],
+    ["ACEITE", e.oilT == null ? null : Math.round(e.oilT) + " °C", outOfRange("oilT", e.oilT)],
+    ["CAJA", e.gbT == null ? null : Math.round(e.gbT) + " °C", outOfRange("gbT", e.gbT)],
+    ["VOLANTE", e.steer == null ? null : Math.round(e.steer) + "°"]];
+  rows.forEach(([k, v, b], i) => {
+    text(g, k, 236, 140 + i * 40, 12, MUT, "left");
+    text(g, v == null ? "--" : v, 376, 140 + i * 40, 19, b ? RED : pal.fg, "right");
+  });
+}
+
+/* ---------- simulador de conducción ---------- */
+const sim = { on: true, i: 0, t: 0, v: 0, g: 1, sport: false, fault: false, regen: false, pv: 0, b: 1013 };
+const PROFILE = [[3, 0], [10, 60], [12, 120], [6, 90], [14, 170], [8, 50], [8, 0]]; // [s, km/h objetivo]
+const RATIO = [95, 55, 38, 29, 23, 19];              // rpm por km/h en cada marcha (aprox.)
+function simStep(dt) {
+  sim.t += dt;
+  if (sim.t > PROFILE[sim.i][0]) { sim.t = 0; sim.i = (sim.i + 1) % PROFILE.length; }
+  const target = PROFILE[sim.i][1];
+  if (target > sim.v) sim.v = Math.min(target, sim.v + Math.max(2, 11 - sim.v * .045) * dt);
+  else sim.v = Math.max(target, sim.v - 10 * dt);
+  let rpm = Math.max(850, sim.v * RATIO[sim.g - 1]);
+  if (rpm > 4200 && sim.g < 6) { sim.g++; rpm = Math.max(850, sim.v * RATIO[sim.g - 1]); }
+  else if (rpm < 1800 && sim.g > 1) { sim.g--; rpm = Math.max(850, sim.v * RATIO[sim.g - 1]); }
+  state.speed = sim.v; state.rpm = rpm; state.gearSel = "D"; state.gearNum = sim.g;
+  const acc = (sim.v - sim.pv) / Math.max(dt, .001) / 3.6; sim.pv = sim.v;         // m/s²
+  const load = clamp(acc / 2.5, 0, 1), tgt = 1013 + (sim.v > 5 ? 90 : 0) + load * 1000, e = state.ecu;
+  sim.b += ((sim.fault ? 1013 + (tgt - 1013) * .45 : tgt) - sim.b) * (1 - Math.exp(-dt * 2.5));
+  Object.assign(e, { gear: sim.g, shown: sim.sport ? sim.g + 4 : 0, boost: sim.b, boostTgt: tgt,
+    lonG: clamp(acc / 9.81, -1, 1), latG: Math.sin(sim.t * .9) * .55 * Math.min(1, sim.v / 100), oilT: sim.fault ? 128 : 92 + sim.v * .04,
+    gbT: 78 + sim.v * .07, coolant: 90, charge: 30 + load * 25, soot: 22.4, regen: 31, tankL: state.fuel + .4, camOfs: 0.428, camSt: 1, crkSt: 1, crkSt2: 1,
+    exhP: 1000 + (tgt - 1013) * 1.1, tcAct: 30 + load * 40, tcDes: 30 + load * 40, govDvt: 20, tcCut: 0, tcMon: 0,
+    dpfDp: 18 + load * 60, exhT: 180 + load * 250, ash: 11.3, sinceKm: 214, rgnLock: 0, rgnAvg: 480, rgnReq: 0, rgnInt: 0, rgnRun: sim.regen ? 1 : 0 });
+  e.steer = -e.latG * 160;
+}
+
+/* ---------- panel ---------- */
+const panel = $("panel");
+const ctl = {};
+function addCheck(key, label, get, set) {
+  const l = document.createElement("label"), i = document.createElement("input");
+  i.type = "checkbox"; i.checked = get(); i.onchange = () => set(i.checked);
+  l.append(i, label); panel.append(l); ctl[key] = i; return i;
+}
+function addRange(key, label, min, max, step, get, set, fmt = v => v) {
+  const l = document.createElement("label"), i = document.createElement("input"), o = document.createElement("output");
+  i.type = "range"; i.min = min; i.max = max; i.step = step; i.value = get();
+  const upd = () => { o.textContent = fmt(+i.value); };
+  i.oninput = () => { set(+i.value); upd(); }; upd();
+  l.append(label, i, o); panel.append(l); ctl[key] = i; ctl[key + "Out"] = o; return i;
+}
+const sep = () => { const s = document.createElement("span"); s.className = "sep"; panel.append(s); };
+
+addCheck("auto", "Ciclo automático", () => sim.on, v => {
+  sim.on = v; for (const k of ["speed", "rpm", "gearSel", "gearNum"]) ctl[k].disabled = v;
+});
+addRange("speed", "Velocidad", 0, 240, 1, () => 0, v => { state.speed = v; }, v => `${v} km/h`);
+addRange("rpm", "Régimen", 0, CFG.rpmMax * 1000, 50, () => 850, v => { state.rpm = v; }, v => `${v} rpm`);
+const gs = document.createElement("label"); gs.append("Marcha ");
+const sel = document.createElement("select");
+for (const p of ["P", "R", "N", "D"]) sel.add(new Option(p, p));
+sel.value = "D"; sel.onchange = () => { state.gearSel = sel.value; };
+const num = document.createElement("select");
+for (let n = 1; n <= 6; n++) num.add(new Option(n, n));
+num.onchange = () => { state.gearNum = +num.value; };
+gs.append(sel, num); panel.append(gs); ctl.gearSel = sel; ctl.gearNum = num;
+addCheck("sport", "Modo S", () => sim.sport, v => { sim.sport = v; });
+addCheck("fault", "Avería (rojo)", () => sim.fault, v => { sim.fault = v; });
+addCheck("regen", "Regenerando DPF", () => sim.regen, v => { sim.regen = v; });
+const ls = document.createElement("label"); ls.append("Luz ");
+const lsel = document.createElement("select");
+for (const [t, v] of [["Auto", ""], ["Día", "d"], ["Noche", "n"]]) lsel.add(new Option(t, v));
+const luzInfo = document.createElement("small");   // diagnóstico: qué hora cree la radio que es y qué decide el modo Auto
+try { const v = localStorage.getItem("luz"); if (v === "d" || v === "n") { lsel.value = v; state.night = v === "n"; } } catch (e) {}
+lsel.onchange = () => { state.night = lsel.value === "" ? null : lsel.value === "n"; try { localStorage.setItem("luz", lsel.value); } catch (e) {} };
+setInterval(() => { const d = state.time || nowD(); luzInfo.textContent = " · reloj " + d.toTimeString().slice(0, 5) + (gpsFix ? " · GPS " + CFG.lat.toFixed(1) + "," + CFG.lon.toFixed(1) : " · sin GPS (Cádiz)") + " → Auto: " + (wantNight(d) ? "noche" : "día"); }, 1000);
+ls.append(lsel, luzInfo); panel.append(ls);
+sep();
+addRange("fuel", "Combustible", 0, CFG.tankL, 1, () => state.fuel, v => { state.fuel = v; }, v => `${v} L`);
+addRange("range", "Autonomía", 0, 900, 1, () => state.range, v => { state.range = v; }, v => `${v} km`);
+addRange("temp", "Temp. ext.", -30, 45, .5, () => state.outTemp / 10, v => { state.outTemp = Math.round(v * 10); }, v => `${v} °C`);
+addRange("eng", "Temp. motor", 40, 140, 1, () => 90, v => { state.engTemp = v; }, v => state.engTemp == null ? "--" : `${v} °C`);
+sep();
+addCheck("nav", "Navegación", () => !!state.nav, v => {
+  state.nav = v ? { t: "350 m", x: "Calle de Alcalá", s: "12 min · 4,2 km · 14:35", i: "" } : null;
+});
+addCheck("media", "Música", () => !!state.media, v => {
+  state.media = v ? { t: "Hysteria", a: "Muse", p: true, i: "" } : null;
+});
+sep();
+addCheck("left", "Izq.", () => state.lights.left, v => { state.lights.left = v; });
+addCheck("right", "Der.", () => state.lights.right, v => { state.lights.right = v; });
+addCheck("high", "Largas", () => state.lights.high, v => { state.lights.high = v; });
+addCheck("hand", "Freno mano", () => state.lights.hand, v => { state.lights.hand = v; });
+addCheck("door", "Puerta", () => state.lights.door, v => { state.lights.door = v; });
+for (const k of ["speed", "rpm", "gearSel", "gearNum"]) ctl[k].disabled = true;
+
+/* ---------- escalado del escenario 1280x720 ---------- */
+function fit() {
+  const w = $("wrap").clientWidth, h = $("wrap").clientHeight;
+  const cl = document.body.classList, dock = cl.contains("kiosk") && !cl.contains("nodock") ? 280 : 0;   // el dock de la app no debe tapar los relojes
+  const s = Math.min((w - dock) / 1280, h / 720);
+  const W = Math.min(1920, (w - dock) / s), ancho = W >= 1600, sw = ancho ? W : 1280;   // con hueco de sobra, el escenario se ensancha
+  const D = Math.min(690, (sw - 48 - 440) / 2);                                       // diámetro: alto de pantalla o columna central de 440
+  const st = $("stage");
+  cl.toggle("ancho", ancho);
+  st.style.width = sw + "px";
+  for (const [k, v] of [["W", sw], ["mx", sw / 2], ["sx", 24 + D / 2], ["rx", sw - 24 - D / 2]]) st.style.setProperty("--" + k, v + "px");
+  st.style.setProperty("--g", D / 450);
+  st.style.transform = `translate(${Math.max((w - sw * s) / 2, dock)}px, ${(h - 720 * s) / 2}px) scale(${s})`;
+}
+addEventListener("resize", fit);
+/* toque en espacio libre: oculta/muestra los botones laterales y reescala el dash */
+document.addEventListener("click", e => {
+  if (!document.body.classList.contains("kiosk") || e.target.closest("#dock,#drawer,#data,.pnl,#panel,#hub,button,select,input,label")) return;
+  const bc = document.body.classList; bc.add("notr"); bc.toggle("nodock"); fit();   // sin deslizar: el cambio de layout es instantáneo
+  void document.body.offsetWidth; requestAnimationFrame(() => requestAnimationFrame(() => bc.remove("notr")));
+});
+
+/* ---------- bucle ---------- */
+let last = performance.now(), tripT = 0;
+function frame(now) {
+  const dt = Math.min(.1, (now - last) / 1000); last = now;
+  if (sim.on) simStep(dt);
+  else sim.v = state.speed;
+  const k = 1 - Math.exp(-dt * 10);
+  disp.speed += (state.speed - disp.speed) * k;
+  disp.rpm   += (state.rpm - disp.rpm) * k;
+  disp.fuel  += (state.fuel - disp.fuel) * k;
+  tripStep(dt);
+  if (now - tripT > 500) { tripT = now; drawTrip(); }
+  drawSpeed(); drawRpm(); drawHud(now / 1000);
+  requestAnimationFrame(frame);
+}
+
+/* ---------- API para el puerto a Android ---------- */
+window.dash = {
+  state,
+  set(p) {                                  // dash.set({speed: 87, lights: {left: true}})
+    for (const [k, v] of Object.entries(p)) {
+      if (k === "loc") { CFG.lat = v.lat; CFG.lon = v.lon; clockOff = v.t - Date.now(); gpsFix = true; } else if (k === "lights") Object.assign(state.lights, v); else if (k === "ecu") Object.assign(state.ecu, v); else state[k] = v;
+    }
+    const e = state.ecu;   // el CAN del índice 176 no da régimen, velocidad ni kilometraje: mandan los del DDE
+    if (e.rpm != null) state.rpm = e.rpm;
+    if (e.speedK != null && e.speedK >= 1) state.speed = Math.round(e.speedK);
+    else if (p.gps != null && p.gps >= 0) state.speed = p.gps;   // GPS de la radio si el DDE no da velocidad
+    if (e.odoK != null) state.odo = e.odoK;
+  },
+  setNav(n) { state.nav = n; },
+  setMedia(m) { state.media = m; },
+  recResult(ok, msg) { recSent(ok, msg); },
+};
+
+/* ---------- launcher: accesos y cajón de apps (puente Android.apps() / Android.launch(pkg)) ---------- */
+const FAVS = [["Navegación", /naveg|navi|maps|waze|amap|gps|mapa/i], ["Música", /music|música|musica|spotify|player/i],
+              ["Bluetooth", /bluetooth|phone|tel[eé]fono|dialer/i], ["Vídeo", /video|vídeo|youtube/i], ["Ajustes", /settings|ajustes/i]];
+function tile(label, pkg, fallback, onclick) {
+  const b = document.createElement("button"); b.className = "tile"; b.onclick = onclick;
+  const ic = document.createElement("span"); ic.className = "ic"; ic.textContent = fallback || (label[0] || "?").toUpperCase();
+  const nm = document.createElement("span"); nm.className = "nm"; nm.textContent = label;
+  b.append(ic, nm);
+  if (pkg) setTimeout(() => {                                // icono real, sin bloquear el pintado
+    try { const d = Android.icon(pkg); if (d) { const im = new Image(); im.onload = () => { ic.textContent = ""; ic.append(im); }; im.src = "data:image/png;base64," + d; } } catch (e) { /* queda la inicial */ }
+  }, 0);
+  return b;
+}
+/* ---------- menú Datos: nombres y conversiones ---------- */
+const CAN_NAMES = ["Avalid","SpeedDw","Speed","Rpm","WaterTemp","TpmsDw","Tpms1","Tpms2","Tpms3","Tpms4","OilDw","AveOil","InstantOil","EndurOil",
+  "Distance","BatV","DistanceDw","TurnLeft","TurnRight","DriveSafe","HighBeam","LowBeam","FootBrake","HandBrake","Stalls","Ill","WarnLed",
+  "FrontFogLed","RearFogLed","Jqmwz","Syyl","Lqywd","Jyyl","Dqyl","Syyw","Zcbz","PassengerSafe","Bsqyw","RearOpen","AveSpeed","DriveDis1","DriveDis2"];
+for (let i = 0; i < 17; i++) CAN_NAMES.push("Vin" + (i + 1));
+CAN_NAMES.push("WidthLight", "WiperSpeed", "Puerta1", "Puerta2", "Puerta3", "Puerta4", "Maletero", "Capó", "OutTemp", "OilTemp", "DoorLock",
+  "ChargeSta", "WarnSta", "ACC", "Fdjqdhsj", "Jqwd", "Ymtbxdwz", "Maintenance_Mileage", "Soc", "DriveMode", "CinturónIzq", "CinturónCen", "CinturónDer");
+const CAN_FMT = {           // conversiones verificadas en el coche (2026-11-01); el resto, valor crudo
+  Speed: v => v + " km/h", Rpm: v => v + " rpm", EndurOil: v => v + " km", Distance: v => v.toLocaleString("es-ES") + " km",
+  Syyl: v => v + " L", OutTemp: v => (v * .5 - 40).toFixed(1).replace(".", ",") + " °C",
+  Stalls: v => { const g = { 0: "P", 1: "R", 2: "N", 4: "D" }[v]; return g != null ? g : "?" + v; },
+  TurnLeft: v => v ? "SÍ" : "no", TurnRight: v => v ? "SÍ" : "no", HighBeam: v => v ? "SÍ" : "no",
+  FootBrake: v => v ? "SÍ" : "no", HandBrake: v => v ? "SÍ" : "no", Avalid: v => v ? "válido" : "sin datos",
+};
+const vinText = a => a.slice(42, 59).every(x => !x) ? "" : String.fromCharCode(...a.slice(42, 59).map(x => x || 63));
+
+const U = (n, u, f) => ({ n, f, u });                         // [A,B,C,D] = bytes de datos
+const OBD = {
+  "04": U("Carga del motor", "%", b => b[0] * 100 / 255),        "05": U("Refrigerante", "°C", b => b[0] - 40),
+  "0B": U("Presión colector (MAP)", "kPa", b => b[0]),          "0C": U("Régimen", "rpm", b => Math.round((b[0] * 256 + b[1]) / 4)),
+  "0D": U("Velocidad", "km/h", b => b[0]),                      "0F": U("Aire de admisión", "°C", b => b[0] - 40),
+  "10": U("Caudal de aire (MAF)", "g/s", b => (b[0] * 256 + b[1]) / 100), "11": U("Acelerador", "%", b => b[0] * 100 / 255),
+  "1F": U("Tiempo desde arranque", "s", b => b[0] * 256 + b[1]), "21": U("Distancia con avería (MIL)", "km", b => b[0] * 256 + b[1]),
+  "2C": U("EGR pedida", "%", b => b[0] * 100 / 255),            "2D": U("Error EGR", "%", b => (b[0] - 128) * 100 / 128),
+  "30": U("Arranques desde borrado", "", b => b[0]),            "31": U("Distancia desde borrado", "km", b => b[0] * 256 + b[1]),
+  "33": U("Presión barométrica", "kPa", b => b[0]),             "3C": U("Temp. catalizador B1S1", "°C", b => (b[0] * 256 + b[1]) / 10 - 40),
+  "42": U("Tensión del módulo", "V", b => (b[0] * 256 + b[1]) / 1000), "45": U("Acelerador relativo", "%", b => b[0] * 100 / 255),
+  "46": U("Temp. ambiente", "°C", b => b[0] - 40),              "49": U("Pedal acelerador D", "%", b => b[0] * 100 / 255),
+  "4A": U("Pedal acelerador E", "%", b => b[0] * 100 / 255),    "4C": U("Mariposa pedida", "%", b => b[0] * 100 / 255),
+  "24": U("Sonda lambda B1S1 (λ)", "", b => (b[0] * 256 + b[1]) * 2 / 65536),
+};
+function obdRows() {
+  const rows = [];
+  for (const id of Object.keys(state.obd).sort()) {
+    const hex = state.obd[id], b = (hex.match(/../g) || []).map(x => parseInt(x, 16)), d = OBD[id];
+    let v;
+    if (d) { const x = d.f(b); v = (Number.isInteger(x) ? x : x.toFixed(1).replace(".", ",")) + (d.u ? " " + d.u : ""); }
+    else v = "0x" + hex;
+    rows.push([d ? d.n : "PID " + id, v, false]);
+  }
+  return rows;
+}
+function renderData() {
+  const row = (k, v, z) => `<div class="row${z ? " zero" : ""}"><span class="k">${k}</span><span class="v">${v}</span></div>`;
+  const r = state.raw || [];
+  let h = "<h3>RADIO · CAN (perfil 176)</h3>";
+  if (state.notifOk === false) h += row("Acceso a notificaciones", "NO: sin navegación ni música", false);
+  if (!r.length) h += row("Sin datos", "—", true);
+  else {
+    const vin = vinText(r);
+    r.forEach((v, i) => {
+      if (i >= 42 && i <= 58) return;                         // el VIN se muestra aparte
+      const nm = CAN_NAMES[i] || "[" + i + "]", f = CAN_FMT[nm];
+      h += row(nm, f ? f(v) : v, !v);
+    });
+    if (vin) h += row("VIN", vin, false);
+  }
+  $("dataCan").innerHTML = h;
+  $("dataEcu").innerHTML = "<h3>ECU · KWP2000 (objetivo y alarma)</h3>" + (state.ecu.oilT == null && state.ecu.boost == null && state.ecu.gear == null
+    ? row("Sin lecturas de las ECU", "—", true)
+    : ecuRows().map(x => x.h ? `<h3>${x.h}</h3>` : `<div class="row${x[3] ? " bad" : ""}"><span class="k">${x[0]}</span><span class="v">${x[1]}${x[2] ? ` <i>${x[2]}</i>` : ""}</span></div>`).join(""));
+  const o = obdRows();
+  $("dataObd").innerHTML = "<h3>OBD2 · vLinker (refresco en bucle)</h3>" +
+    (o.length ? o.map(x => row(...x)).join("") : row("Adaptador no conectado", "—", true));
+}
+function ecuRows() {
+  const e = state.ecu, R = [];
+  const add = (k, v, tgt, bad) => R.push([k, v == null ? "—" : v, tgt, v != null && !!bad]);
+  const lim = (k, d = 1) => add(LIM[k].n, e[k] == null ? null : `${f1(e[k], d)} ${LIM[k].u}`, "obj " + rangeText(k), outOfRange(k, e[k]));
+  R.push({ h: "MOTOR · DDE" });
+  lim("oilT"); lim("coolant"); lim("charge");
+  add("Turbo real", e.boost == null ? null : boostBar(e.boost), e.boostTgt == null ? "" : "obj " + boostBar(e.boostTgt), boostBar && boostBad());
+  lim("soot"); add("Regeneraciones DPF", e.regen == null ? null : String(Math.round(e.regen)), "", false);
+  lim("tankL", 1);
+  R.push({ h: "CAJA · EGS" });
+  lim("gbT");
+  add("Marcha engranada", e.gear == null ? null : String(e.gear), "", false);
+  add("Modo", e.shown == null ? null : e.shown > 0 ? "S / secuencial" : "D automático", "", false);
+  R.push({ h: "CHASIS · DSC" });
+  add("Fuerza G lateral", e.latG == null ? null : f1(e.latG, 2) + " G", "", false);
+  add("Fuerza G longitudinal", e.lonG == null ? null : f1(e.lonG, 2) + " G", "", false);
+  add("Ángulo de volante", e.steer == null ? null : f1(e.steer, 1) + " °", "", false);
+  return R;
+}
+/* Cadena de distribución: sensores propios del motor + información. Sin umbral (el fichero del DDE no lo trae): no hay alarma en rojo. */
+const CHAIN_INFO = `
+<h3>QUÉ SE MIDE</h3>
+<p><b>Offset del árbol de levas (0x15E5)</b>: ángulo, en grados de cigüeñal, que la centralita corrige entre árbol de levas y cigüeñal. Si la cadena se estira, el árbol se retrasa y este valor <b>se desvía con los kilómetros</b>.</p>
+<p><b>Estados de señal (0x083B, 0x083A, 0x15E4)</b>: estado de la evaluación del árbol de levas y de la señal del cigüeñal. Se muestran en bruto: el fichero no trae la tabla de significados.</p>
+<h3>CÓMO LEERLO</h3>
+<p>Un valor suelto no dice nada: no hay límite publicado. Apunta el offset con el <b>motor caliente y al ralentí</b> y compáralo con lecturas posteriores; lo que importa es la deriva.</p>
+<h3>OTROS INDICIOS</h3>
+<p>Traqueteo metálico en el arranque en frío, testigo de motor, pérdida de potencia o arranque largo. En la memoria de averías del DDE: <b>0x1038</b> (diferencia cigüeñal/árbol de levas demasiado alta) y <b>0x3EC0 / 0x3EC1</b> (señal del sensor del árbol de levas). Esas averías no se leen aquí: hace falta un diagnóstico.</p>
+<p class="warn">Lectura de la centralita sin comprobar todavía en el coche; no sustituye una revisión en taller.</p>`;
+function renderChain() {
+  const e = state.ecu, row = (k, sub, v) => `<div class="row${v == null ? " zero" : ""}"><span class="k">${k}<small>${sub}</small></span><span class="v">${v == null ? "—" : v}</span></div>`;
+  $("chainVals").innerHTML = "<h3>MOTOR · DDE</h3>" +
+    row("Offset árbol de levas", "0x15E5 · °CrS", e.camOfs == null ? null : f1(e.camOfs, 3) + " °") +
+    row("Evaluación árbol de levas", "0x083B · estado", e.camSt == null ? null : String(Math.round(e.camSt))) +
+    row("Señal del cigüeñal", "0x083A · estado", e.crkSt == null ? null : String(Math.round(e.crkSt))) +
+    row("Señal del cigüeñal (alta res.)", "0x15E4 · estado", e.crkSt2 == null ? null : String(Math.round(e.crkSt2))) +
+    row("Régimen", "rpm", state.rpm == null ? null : String(Math.round(state.rpm))) +
+    row("Temp. refrigerante", "motor caliente ≥ 80 °C", e.coolant == null ? null : f1(e.coolant, 0) + " °C");
+}
+let chainTimer = null;
+function openChain() { if (window.Android && Android.wantChain) Android.wantChain(true); renderChain(); $("chainInfo").innerHTML = CHAIN_INFO; $("chain").classList.add("open"); chainTimer = setInterval(renderChain, 500); }
+$("toChain").onclick = openChain;
+$("chainClose").onclick = () => { if (window.Android && Android.wantChain) Android.wantChain(false); $("chain").classList.remove("open"); clearInterval(chainTimer); };
+/* Turbo y DPF: paneles de diagnóstico. Los límites marcados «supuesto» son criterio propio, no del fichero del DDE. */
+const pRow = (k, sub, v, bad) => `<div class="row${v == null ? " zero" : bad ? " bad" : ""}"><span class="k">${k}<small>${sub}</small></span><span class="v">${v == null ? "—" : v}</span></div>`;
+const verdict = (bad, ok, n) => `<h3>VEREDICTO</h3><div class="row${bad.length ? " bad" : ok ? "" : " zero"}"><span class="k">${n}</span><span class="v">${ok ? (bad.length ? "REVISAR" : "CORRECTO") : "SIN DATOS"}</span></div>` + bad.map(b => `<p class="warn">· ${b}</p>`).join("");
+const TURBO_INFO = `
+<h3>QUÉ SE MIDE</h3>
+<p><b>Presión real y objetivo (0x076D / 0x01F4)</b>: el turbo funciona bien cuando la real sigue al objetivo. Rojo si se desvía más de 150 hPa o el 10 % durante 1,5 s (supuesto).</p>
+<p><b>Desviación del regulador (0x01F9)</b>: error que ve la centralita. Cerca de 0 = control sano; ±150 hPa sostenido (supuesto) = fallo.</p>
+<p><b>Actuador real / pedido (0x0BF0 / 0x0BF9)</b>: posición de las palas (VNT) o la válvula. Si pides un valor y no lo alcanza (más de 10 puntos, supuesto) el actuador está atascado o con fugas de depresión.</p>
+<p><b>Escape antes de turbina (0x03E0)</b>: contrapresión. Muy alta con poca presión de admisión indica turbina obstruida o DPF atascado.</p>
+<p><b>Aire de carga (0x076F)</b>: &gt; 70 °C (supuesto) = intercooler sucio o manguitos con fugas.</p>
+<p><b>Desconexión / monitorización (0x01FB, 0x0BFB)</b>: la centralita avisa si cortó la sobrealimentación. Se muestra en bruto: el SGBD no trae tabla de significados para estos dos estados; ≠ 0 se marca en rojo (supuesto: 0 = sin incidencias, sin confirmar con lecturas reales).</p>
+<h3>SÍNTOMAS</h3>
+<p><b>Infrapresión</b>: fugas en manguitos o intercooler, actuador/geometría variable agarrotados, turbo desgastado. <b>Sobrepresión</b>: actuador atascado cerrado, sensor de presión. Comprueba con el motor caliente y a plena carga.</p>
+<p class="warn">Lectura de la centralita sin comprobar todavía en el coche; no sustituye un diagnóstico.</p>`;
+function turboCheck() {
+  const e = state.ecu, bad = [];
+  if (boostBad()) bad.push("Presión real lejos del objetivo");
+  if (e.govDvt != null && Math.abs(e.govDvt) > 150) bad.push("Desviación del regulador alta");
+  if (e.tcAct != null && e.tcDes != null && Math.abs(e.tcAct - e.tcDes) > 10) bad.push("El actuador no sigue la posición pedida");
+  if (outOfRange("charge", e.charge)) bad.push("Aire de carga demasiado caliente");
+  if ((e.tcCut || 0) > 0 || (e.tcMon || 0) > 0) bad.push("La centralita reporta una desconexión o fallo de monitorización");
+  return { bad, ok: e.boost != null };
+}
+function renderTurbo() {
+  const e = state.ecu, c = turboCheck(), v = (x, d, u) => x == null ? null : f1(x, d) + " " + u;
+  $("turboVals").innerHTML = verdict(c.bad, c.ok, "Turbo") + "<h3>PRESIÓN DE SOBREALIMENTACIÓN</h3>" +
+    pRow("Presión real", "0x076D · absoluta", e.boost == null ? null : boostBar(e.boost), boostBad()) +
+    pRow("Presión objetivo", "0x01F4", e.boostTgt == null ? null : boostBar(e.boostTgt)) +
+    pRow("Desviación del regulador", "0x01F9 · objetivo ±150 hPa", v(e.govDvt, 0, "hPa"), e.govDvt != null && Math.abs(e.govDvt) > 150) +
+    "<h3>ACTUADOR</h3>" +
+    pRow("Posición real", "0x0BF0", v(e.tcAct, 1, "%"), e.tcAct != null && e.tcDes != null && Math.abs(e.tcAct - e.tcDes) > 10) +
+    pRow("Posición pedida", "0x0BF9", v(e.tcDes, 1, "%")) +
+    "<h3>ESCAPE Y ADMISIÓN</h3>" +
+    pRow("Escape antes de turbina", "0x03E0 · contrapresión", v(e.exhP, 0, "hPa")) +
+    pRow("Aire de carga", "0x076F · " + rangeText("charge"), v(e.charge, 0, "°C"), outOfRange("charge", e.charge)) +
+    pRow("Desconexión de sobrealimentación", "0x01FB · 0 = ninguna", e.tcCut == null ? null : String(Math.round(e.tcCut)), (e.tcCut || 0) > 0) +
+    pRow("Monitorización del actuador", "0x0BFB · 0 = ninguna", e.tcMon == null ? null : String(Math.round(e.tcMon)), (e.tcMon || 0) > 0);
+}
+const DPF_INFO = `
+<h3>QUÉ SE MIDE</h3>
+<p><b>Hollín (0x03EA)</b>: masa acumulada en el filtro. Rojo por encima de 45 g (supuesto); la centralita regenera sola antes de eso.</p>
+<p><b>Presión diferencial (0x043C)</b>: caída de presión entre entrada y salida. <b>Sube con la carga</b> (más caudal de gases): un valor suelto no dice mucho, y el fichero no trae un límite. Con el motor en ralentí debería ser muy bajo; alto sostenido = filtro obstruido; casi nulo con carga = filtro vaciado o roto.</p>
+<p><b>Temperatura antes del DPF (0x041B)</b>: durante una regeneración sube hacia 550–650 °C. Si nunca pasa de 300 °C, no se están completando.</p>
+<p><b>Regeneraciones, distancia desde la última, intervalo medio (0x0407, 0x03EB, 0x03F3)</b>: si llevas mucho más que el intervalo medio (el doble, supuesto) sin regenerar, el filtro no consigue limpiarse (trayectos cortos).</p>
+<p><b>Ceniza (0x03E9)</b>: residuo del aceite, no se quema; fija la vida útil del filtro. <b>Bloqueo / petición / interrupción (0x03EE, 0x0404, 0x03EC)</b>: bloqueo y petición son 0/1 según el propio SGBD del DDE (0 = sin bloqueo / sin petición; 1 = bloqueo activo, p. ej. con la reserva encendida, o petición de regenerar). La interrupción (0x03EC) no tiene tabla: se muestra en bruto.</p>
+<h3>SÍNTOMAS DE UN DPF EN MAL ESTADO</h3>
+<p>Testigo de motor o de DPF, ventilador y consumo altos, ralentí elevado tras apagar, nivel de aceite que sube (combustible diluido), modo de emergencia. En trayectos cortos regenera mal: haz tramos de autovía a más de 80 km/h.</p>
+<p class="warn">Lectura de la centralita sin comprobar todavía en el coche; no sustituye un diagnóstico.</p>`;
+function dpfCheck() {
+  const e = state.ecu, bad = [];
+  if (outOfRange("soot", e.soot)) bad.push("Hollín por encima del límite");
+  if (e.sinceKm != null && e.rgnAvg > 0 && e.sinceKm > 2 * e.rgnAvg) bad.push("Mucha distancia sin regenerar");
+  if ((e.rgnLock || 0) > 0) bad.push("Regeneración bloqueada ahora (puede ser pasajero, p. ej. depósito en reserva)");
+  return { bad, ok: e.soot != null };
+}
+function renderDpf() {
+  const e = state.ecu, c = dpfCheck(), v = (x, d, u) => x == null ? null : f1(x, d) + " " + u;
+  $("dpfVals").innerHTML = verdict(c.bad, c.ok, "Filtro de partículas") + "<h3>CARGA</h3>" +
+    pRow("Hollín", "0x03EA · " + rangeText("soot"), v(e.soot, 1, "g"), outOfRange("soot", e.soot)) +
+    pRow("Presión diferencial", "0x043C · sube con la carga", v(e.dpfDp, 0, "hPa")) +
+    pRow("Ceniza", "0x03E9 · no se quema", v(e.ash, 1, "g")) +
+    "<h3>REGENERACIÓN</h3>" +
+    pRow("Temp. antes del DPF", "0x041B · regenera a 550–650 °C", v(e.exhT, 0, "°C")) +
+    pRow("Regeneraciones correctas", "0x0407", e.regen == null ? null : String(Math.round(e.regen))) +
+    pRow("Desde la última", "0x03EB", v(e.sinceKm, 0, "km"), e.sinceKm != null && e.rgnAvg > 0 && e.sinceKm > 2 * e.rgnAvg) +
+    pRow("Intervalo medio", "0x03F3", v(e.rgnAvg, 0, "km")) +
+    pRow("Regenerando ahora", "0x05AA · bit 1 del modo de operación", e.rgnRun == null ? null : `<span class="dot${e.rgnRun ? " on" : ""}"></span>`) +
+    pRow("Petición de regeneración", "0x0404 · 0 = no, 1 = pedida", e.rgnReq == null ? null : String(Math.round(e.rgnReq))) +
+    pRow("Bloqueo de regeneración", "0x03EE · 0 = libre, 1 = bloqueo", e.rgnLock == null ? null : String(Math.round(e.rgnLock)), (e.rgnLock || 0) > 0) +
+    pRow("Regeneración interrumpida", "0x03EC · bruto", e.rgnInt == null ? null : String(Math.round(e.rgnInt)));
+}
+function wirePanel(id, btn, want, info, render) {
+  let t = null;
+  $(btn).onclick = () => { if (window.Android && Android[want]) Android[want](true); render(); $(id + "Info").innerHTML = info; $(id).classList.add("open"); t = setInterval(render, 500); };
+  $(id + "Close").onclick = () => { if (window.Android && Android[want]) Android[want](false); $(id).classList.remove("open"); clearInterval(t); };
+}
+wirePanel("turbo", "toTurbo", "wantTurbo", TURBO_INFO, renderTurbo);
+wirePanel("dpf", "toDpf", "wantDpf", DPF_INFO, renderDpf);
+/* ---------- grabar sensores: elegir, grabar (CSV cada 0,5 s), parar y enviar ---------- */
+const rec = { on: false, sel: new Set(), seen: new Set(), cat: {}, els: {}, cols: [], lines: [], n: 0, t0: 0, timer: null, ui: null, name: "", done: false, busy: false };
+const REC_ECU = {                                               // todas las lecturas KWP, con nombre; [grupo] t = turbo, d = DPF, c = cadena
+  boost: ["Turbo real (hPa)", "t"], boostTgt: ["Turbo objetivo (hPa)", "t"], charge: ["Aire de carga (°C)", "t"], exhP: ["Presión escape antes turbina", "t"],
+  tcAct: ["Turbo: posición real actuador", "t"], tcDes: ["Turbo: posición pedida", "t"], govDvt: ["Turbo: desviación regulador", "t"],
+  tcCut: ["Turbo: caso desconexión", "t"], tcMon: ["Turbo: estado monitorización", "t"],
+  soot: ["DPF: hollín (g)", "d"], dpfDp: ["DPF: presión diferencial", "d"], exhT: ["DPF: temperatura antes", "d"], ash: ["DPF: ceniza", "d"],
+  sinceKm: ["DPF: dist. desde última regeneración (m)", "d"], rgnLock: ["DPF: bloqueo regeneración", "d"], rgnAvg: ["DPF: intervalo medio (km)", "d"],
+  rgnReq: ["DPF: petición regeneración", "d"], rgnInt: ["DPF: interrupción regeneración", "d"], regen: ["DPF: regenerando", "d"], rgnRun: ["DPF: regeneración en curso", "d"],
+  rpm: ["Régimen (rpm)", "x"], speedK: ["Velocidad (km/h)", "x"],
+  camOfs: ["Cadena: offset árbol de levas", "c"], camSt: ["Cadena: evaluación árbol", "c"], crkSt: ["Cadena: señal cigüeñal 1", "c"], crkSt2: ["Cadena: señal cigüeñal 2", "c"]
+};
+const ECU_N = k => REC_ECU[k] ? REC_ECU[k][0] : LIM[k] ? LIM[k].n : k;
+function obdNum(id) {                                           // valor decodificado del PID, o el hex en bruto
+  const hex = state.obd[id]; if (hex == null) return null;
+  const b = (hex.match(/../g) || []).map(x => parseInt(x, 16)), d = OBD[id];
+  return d ? d.f(b) : "0x" + hex;
+}
+function sensors() {                                            // solo los que reciben datos ahora (o los han recibido)
+  const S = [], r = state.raw || [];
+  r.forEach((v, i) => {
+    if (i >= 42 && i <= 58) return;                             // VIN
+    const id = "c" + i; if (v) rec.seen.add(id);
+    if (!rec.seen.has(id)) return;
+    const nm = CAN_NAMES[i] || "[" + i + "]", f = CAN_FMT[nm];
+    S.push({ id, g: "recCan", n: nm, get: () => { const x = (state.raw || [])[i]; return x == null ? null : nm === "OutTemp" ? x * .5 - 40 : x; },
+      show: () => { const x = (state.raw || [])[i]; return x == null ? "—" : f ? f(x) : String(x); } });
+  });
+  Object.keys(state.obd).sort().forEach(id => {
+    const d = OBD[id];
+    S.push({ id: "o" + id, g: "recObd", n: d ? d.n : "PID " + id, get: () => obdNum(id),
+      show: () => { const x = obdNum(id); return x == null ? "—" : typeof x === "number" ? (Number.isInteger(x) ? x : x.toFixed(1).replace(".", ",")) + (d && d.u ? " " + d.u : "") : x; } });
+  });
+  Array.from(new Set(Object.keys(state.ecu).concat(Object.keys(REC_ECU)))).forEach(k => {
+    if (state.ecu[k] == null && !REC_ECU[k] && !rec.seen.has("e" + k)) return; if (state.ecu[k] != null) rec.seen.add("e" + k);
+    S.push({ id: "e" + k, g: "recEcu", n: ECU_N(k), get: () => state.ecu[k], show: () => state.ecu[k] == null ? "—" : f1(state.ecu[k], 2) });
+  });
+  if (state.gps != null && state.gps >= 0) rec.seen.add("bgps");
+  if (rec.seen.has("bgps")) S.push({ id: "bgps", g: "recBas", n: "Velocidad GPS", get: () => state.gps >= 0 ? state.gps : null, show: () => state.gps >= 0 ? state.gps + " km/h" : "—" });
+  if (state.engTemp != null) rec.seen.add("bengT");
+  if (rec.seen.has("bengT")) S.push({ id: "bengT", g: "recBas", n: "Refrigerante (OBD2)", get: () => state.engTemp, show: () => state.engTemp == null ? "—" : state.engTemp + " °C" });
+  return S;
+}
+function recRefresh() {
+  for (const s of sensors()) {
+    rec.cat[s.id] = s;
+    let el = rec.els[s.id];
+    if (!el) {
+      el = rec.els[s.id] = document.createElement("div"); el.className = "row rec-pick";
+      el.innerHTML = '<span class="k"><span class="cb"></span><b></b></span><span class="v"></span>'; el.querySelector("b").textContent = s.n; el.querySelector("b").style.fontWeight = "normal";
+      el.onclick = () => { if (rec.on) return; if (rec.sel.has(s.id)) rec.sel.delete(s.id); else rec.sel.add(s.id); recUi(); };
+      $(s.g).append(el);
+    }
+    el.querySelector(".v").textContent = s.show();
+  }
+}
+function recUi() {
+  for (const id in rec.els) rec.els[id].classList.toggle("on", rec.sel.has(id));
+  $("recN").textContent = rec.sel.size; $("recS").textContent = rec.n;
+  const secs = rec.on ? Math.round((performance.now() - rec.t0) / 1000) : Math.round(rec.n / 2);
+  $("recT").textContent = secs >= 60 ? Math.floor(secs / 60) + " min " + (secs % 60) + " s" : secs + " s";
+  $("recGo").disabled = rec.on || rec.busy; $("recStop").disabled = !rec.on; $("recSend").disabled = rec.on || rec.busy || !rec.done;
+  $("recDot").classList.toggle("on", rec.on);
+}
+const recMsg = t => { $("recMsg").textContent = t; };
+function recTick() {
+  const vals = rec.cols.map(s => { const v = s.get(); return v == null ? "" : typeof v === "number" ? String(Math.round(v * 1000) / 1000) : String(v).replace(/,/g, " "); });
+  const line = new Date().toISOString() + "," + ((performance.now() - rec.t0) / 1000).toFixed(1) + "," + vals.join(",");
+  if (window.Android && Android.recLine) Android.recLine(line); else rec.lines.push(line);
+  rec.n++; if ($("rec").classList.contains("open")) recUi();
+}
+$("recTD").onclick = () => { if (rec.on) return; recRefresh(); Object.keys(REC_ECU).forEach(k => { if (REC_ECU[k][1] !== "c") rec.sel.add("e" + k); }); rec.sel.add("o0B"); recUi(); };
+$("recGo").onclick = () => {
+  if (rec.on) return;
+  if (!rec.sel.size) { recMsg("Elige al menos un sensor."); return; }
+  rec.cols = Array.from(rec.sel).map(id => rec.cat[id]).filter(Boolean);
+  const d = new Date(), p = x => String(x).padStart(2, "0");
+  rec.name = "grab_" + d.getFullYear() + p(d.getMonth() + 1) + p(d.getDate()) + "_" + p(d.getHours()) + p(d.getMinutes()) + p(d.getSeconds()) + ".csv";
+  const head = "hora_utc,t_s," + rec.cols.map(s => s.n.replace(/,/g, " ")).join(",");
+  rec.lines = [head]; rec.n = 0;
+  if (window.Android && Android.recOpen && !Android.recOpen(rec.name, head)) { recMsg("No se pudo crear el fichero en la radio."); return; }
+  if (window.Android) { Android.wantData(true); if (Android.wantAll) Android.wantAll(true); }
+  rec.t0 = performance.now(); rec.on = true; rec.done = false; rec.timer = setInterval(recTick, 500);
+  recMsg("Grabando " + rec.cols.length + " sensores en " + rec.name + ". Puedes cerrar el panel."); recUi();
+};
+$("recStop").onclick = () => {
+  if (!rec.on) return;
+  clearInterval(rec.timer); rec.on = false; rec.done = true;
+  if (window.Android && Android.recClose) Android.recClose();
+  if (!$("data").classList.contains("open") && window.Android) Android.wantData(false);
+  if (window.Android && Android.wantAll) Android.wantAll($("rec").classList.contains("open"));
+  recMsg("Parado: " + rec.n + " muestras guardadas en la radio. Conecta el WiFi del móvil y pulsa ENVIAR."); recUi();
+};
+$("recSend").onclick = () => {
+  if (!rec.done || rec.busy) return;
+  rec.busy = true; recMsg("Enviando…"); recUi();
+  if (window.Android && Android.recSend) { Android.recSend(rec.name); return; }       // el resultado llega por dash.recResult
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([rec.lines.join("\n") + "\n"], { type: "text/csv" })); a.download = rec.name; a.click();
+  recSent(true, "Navegador: descargado " + rec.name);
+};
+function recSent(ok, msg) { rec.busy = false; recMsg((ok ? "Enviado. " : "No enviado. ") + (msg || "")); recUi(); }
+let recTimer = null;
+$("toRec").onclick = () => { if (window.Android && Android.wantAll) Android.wantAll(true); recRefresh(); recUi(); $("rec").classList.add("open"); recTimer = setInterval(() => { recRefresh(); recUi(); }, 500); };
+$("recClose").onclick = () => { if (window.Android && Android.wantAll) Android.wantAll(!!rec.on); $("rec").classList.remove("open"); clearInterval(recTimer); };
+let dataTimer = null;
+function openData() { if (window.Android) Android.wantData(true); renderData(); $("data").classList.add("open"); dataTimer = setInterval(renderData, 500); }
+$("dataClose").onclick = () => { if (window.Android) Android.wantData(!!rec.on); $("recClose").onclick(); $("chainClose").onclick(); $("turboClose").onclick(); $("dpfClose").onclick(); $("maintClose").onclick(); $("data").classList.remove("open"); clearInterval(dataTimer); };
+
+function buildDock() {
+  let apps = [];
+  try { apps = JSON.parse(Android.apps()); } catch (e) { return; }
+  const dock = $("dock"); dock.textContent = "";
+  for (const [name, re] of FAVS) {
+    const a = apps.find(x => re.test(x.l) || re.test(x.p));
+    if (a) dock.append(tile(name, a.p, null, () => Android.launch(a.p)));
+  }
+  dock.append(tile("Datos", null, "≡", openData));
+  dock.append(tile("Apps", null, "⋯", () => {
+    const g = $("drawerGrid"); g.textContent = "";
+    apps.forEach((a, k) => setTimeout(() => g.append(tile(a.l, a.p, null, () => { $("drawer").classList.remove("open"); Android.launch(a.p); })), k));
+    $("drawer").classList.add("open");
+  }));
+}
+$("drawerClose").onclick = () => $("drawer").classList.remove("open");
+
+/* Dentro de la app Android (window.Android lo inyecta el WebView): datos reales, sin simulador */
+if (window.Android) { document.body.classList.add("kiosk"); sim.on = false; state.gearNum = null; buildDock(); }
+
+(async () => {
+  try { await document.fonts.load(`20px EuroBlack`); } catch (e) { /* cae a Arial Black */ }
+  setTheme(wantNight());
+  stSpeed = buildStatic(DIALS.speed); stRpm = buildStatic(DIALS.rpm);
+  fit(); requestAnimationFrame(frame);
+})();
+</script>
+</body>
+</html>

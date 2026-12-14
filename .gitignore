@@ -1,0 +1,8 @@
+out/
+*.apk
+*.idsig
+*.jks
+*.keystore
+*.log
+*.ttf
+.env
